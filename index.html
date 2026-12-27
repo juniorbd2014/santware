@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e1c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Santware">
+<title>Santware</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="cabeca">
+  <button id="abrir-menu" class="redondo" aria-label="Departamentos">☰</button>
+  <div id="nomes"><div id="titulo">Santware</div><div id="passagem"></div></div>
+  <button id="desfazer" class="redondo" aria-label="Desfazer" disabled>↶</button>
+  <button id="refazer" class="redondo" aria-label="Refazer" disabled>↷</button>
+</header>
+<div id="recado"></div>
+<main id="pagina"><p class="espera">Abrindo o Santware…</p></main>
+
+<div id="fundo-do-menu" hidden></div>
+<nav id="menu" hidden></nav>
+
+<section id="folha" hidden>
+  <header><div id="titulo-da-folha"></div><button id="fechar-a-folha" class="redondo" aria-label="Fechar">✕</button></header>
+  <div id="recado-da-folha"></div>
+  <div id="pecas-da-folha"></div>
+</section>
+
+<div id="pergunta" hidden><div class="caixa"><p id="texto-da-pergunta"></p><div class="fileira" id="botoes-da-pergunta"></div></div></div>
+<div id="aviso" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
