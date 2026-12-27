@@ -4,6 +4,30 @@
 // teclado do celular, os arquivos do aparelho e a gravação de áudio.
 'use strict';
 
+// ---------- a volta do Google (antes de tudo: a ficha de entrada do Drive chega no endereço e sai dele) ----------
+
+const GUARDA_DA_SINCRONIZACAO = 'santware-sincronizacao';
+const sinc = (() => { try { return JSON.parse(localStorage.getItem(GUARDA_DA_SINCRONIZACAO)) || {}; } catch (_e) { return {}; } })();
+const guardarASinc = () => { try { localStorage.setItem(GUARDA_DA_SINCRONIZACAO, JSON.stringify(sinc)); } catch (_e) { /* sem lugar */ } };
+const ESTE_ENDERECO = location.origin + location.pathname.replace(/index\.html$/, '');
+
+(() => {
+  if (!location.hash.includes('state=')) return;
+  const veio = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!sinc.pedido || veio.get('state') !== sinc.pedido) return;
+  delete sinc.pedido;
+  if (veio.get('access_token')) {
+    Object.assign(sinc, { ficha: veio.get('access_token'), vence: Date.now() + (Number(veio.get('expires_in')) || 3600) * 1000 - 60000,
+      ligado: true, erro: '' });
+  } else {
+    Object.assign(sinc, { ficha: null, ligado: false, erro: veio.get('error') === 'access_denied'
+      ? 'A permissão não foi dada, e a sincronização ficou desligada.'
+      : 'O Google pede que você entre de novo: toque em «Ligar ao Google Drive».' });
+  }
+  guardarASinc();
+})();
+
 // ---------- a conversa com o motor ----------
 
 const motor = new Worker('motor.js', { type: 'module' });
@@ -143,6 +167,8 @@ function mostrar(nova) {
   }
   if (efeito.tipo === 'confirmar') perguntar(efeito.pergunta, () => agir(efeito.acao));
   if (efeito.tipo === 'ver' || efeito.tipo === 'entregar') entregar(efeito);
+  if (efeito.tipo === 'drive') pedidoAoDrive(efeito);
+  depoisDeMudar();
   const destacado = document.querySelector('.versiculo.destacado');
   if (destacado && efeito.tipo === 'topo') destacado.scrollIntoView({ block: 'center' });
 }
@@ -356,6 +382,11 @@ function oMenu() {
     linha.addEventListener('click', () => { fecharOMenu(); agir(acao); });
     menu.append(linha);
   }
+  const quantas = tela.sincronizacao && tela.sincronizacao.conflitos;
+  const sincronizacao = el('button', 'do-menu', 'Sincronização com o computador' + (quantas ? ` (${quantas} para escolher)` : ''));
+  sincronizacao.type = 'button';
+  sincronizacao.addEventListener('click', () => { fecharOMenu(); agir(['abrir_a_sincronizacao', oEstadoDaSinc()]); });
+  menu.append(sincronizacao);
   menu.append(escolhaDeArquivos('Trazer os dados de outro aparelho', false, (caminhos) => { fecharOMenu(); agir(['trazer_dados', caminhos]); },
     'do-menu', '.zip,application/zip'));
 }
@@ -1159,10 +1190,170 @@ async function transcrever(pedido) {
   }
 }
 
+// ---------- a sincronização com o computador, pelo Google Drive (do pesquisador, 27/12/2026: «Automático pelo Google
+// Drive, guardando as duas») ----------
+// A página só leva e traz o arquivo comum (`Santware (sincronização)/santuario.zip`, no Drive da pessoa); quem junta e quem
+// empacota é o motor (`sincronizacao.py`). A permissão pedida ao Google é a de ver só os arquivos que o Santware criou.
+// O que fica guardado neste aparelho (em `sinc`): o ID do cliente, a ficha de entrada (vale uma hora), a conta, o número do
+// arquivo no Drive, a marca do arquivo que já foi juntado (`visto`) e a marca do santuário que já está lá (`enviada`).
+
+const DO_DRIVE = 'https://www.googleapis.com/';
+let sincronizando = false, sincronizarDeNovo = false, marcaTentada = null;
+
+const oEstadoDaSinc = () => ({ ligado: !!sinc.ligado, conta: sinc.conta || '', ultima: sinc.ultima || '', erro: sinc.erro || '',
+  cliente: sinc.cliente || '', endereco: ESTE_ENDERECO, origem: location.origin });
+
+function contarAFolha() {
+  if (tela && tela.folha && tela.folha.tipo === 'sincronizacao') agir(['estado_da_sincronizacao', oEstadoDaSinc()]);
+}
+
+function irAoGoogle(aVista) {
+  // A página do Google abre no lugar desta e volta para cá com a ficha. Sem `aVista`, ela não mostra nada: só renova.
+  sinc.pedido = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  guardarASinc();
+  const pedido = new URLSearchParams({ client_id: sinc.cliente, redirect_uri: ESTE_ENDERECO, response_type: 'token',
+    scope: 'https://www.googleapis.com/auth/drive.file', state: sinc.pedido, include_granted_scopes: 'true' });
+  if (!aVista) pedido.set('prompt', 'none');
+  if (sinc.conta) pedido.set('login_hint', sinc.conta);
+  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + pedido);
+}
+
+async function renovarAFicha() {
+  // Ao abrir, com a ficha vencida e com internet: uma ida e volta ao Google, sem tela, uma vez só por abertura.
+  if (!sinc.ligado || !sinc.cliente || (sinc.ficha && Date.now() < sinc.vence) || !navigator.onLine) return;
+  if (sessionStorage.getItem('santware-renovou')) return;
+  sessionStorage.setItem('santware-renovou', '1');
+  try {
+    await fetch(DO_DRIVE + 'drive/v3/about?fields=kind', { signal: AbortSignal.timeout(4000) });
+  } catch (_e) {
+    return;                                                    // o Google não responde: fica para depois
+  }
+  irAoGoogle(false);
+}
+
+async function drive(caminho, opcoes = {}) {
+  const veio = await fetch(DO_DRIVE + caminho, { ...opcoes, headers: { Authorization: 'Bearer ' + sinc.ficha, ...(opcoes.headers || {}) } });
+  if (veio.status === 401) {
+    sinc.ficha = null;
+    throw new Error('a ligação com o Google venceu; toque em «Sincronizar agora»');
+  }
+  if (!veio.ok && veio.status !== 404) throw new Error('o Google Drive respondeu ' + veio.status);
+  return veio;
+}
+
+const pedirAoMotor = async (acao) => JSON.parse(await pedir('agir', { acao, campos: escritos() }));
+
+async function oArquivoNoDrive() {
+  // O arquivo comum: o que este aparelho já conhece ou, se não, o que o Santware já criou nesta conta. null, se não há.
+  if (sinc.arquivo) {
+    const veio = await drive(`drive/v3/files/${sinc.arquivo}?fields=id,md5Checksum,trashed`);
+    const meta = veio.ok ? await veio.json() : null;
+    if (meta && !meta.trashed) return meta;
+    sinc.arquivo = null;
+  }
+  const procura = encodeURIComponent("name='santuario.zip' and trashed=false");
+  const achados = (await (await drive(`drive/v3/files?q=${procura}&fields=files(id,md5Checksum)&orderBy=createdTime`)).json()).files || [];
+  if (!achados.length) return null;
+  Object.assign(sinc, { arquivo: achados[0].id, visto: null });
+  return achados[0];
+}
+
+async function criarNoDrive() {
+  const criar = async (corpo) => (await (await drive('drive/v3/files?fields=id', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })).json()).id;
+  const pasta = await criar({ name: 'Santware (sincronização)', mimeType: 'application/vnd.google-apps.folder' });
+  sinc.arquivo = await criar({ name: 'santuario.zip', mimeType: 'application/zip', parents: [pasta] });
+  if (!sinc.arquivo) throw new Error('o arquivo não pôde ser criado no Drive');
+}
+
+async function sincronizar(pedida) {
+  if (!sinc.ligado || !tela || !tela.sincronizacao || tela.sincronizacao.marca === null) return;
+  if (sincronizando) { sincronizarDeNovo = true; return; }
+  if (!navigator.onLine) {
+    if (pedida) { sinc.erro = 'Sem internet: a sincronização fica para quando houver.'; contarAFolha(); }
+    return;
+  }
+  if (!sinc.ficha || Date.now() >= sinc.vence) {
+    if (pedida) return perguntar('O Santware vai abrir a página do Google e voltar.\n\nO que estiver escrito e ainda não foi guardado se perde. Continuar?', () => irAoGoogle(true));
+    sinc.erro = 'A ligação com o Google Drive venceu. Toque em «Sincronizar agora».';
+    guardarASinc();
+    return contarAFolha();
+  }
+  sincronizando = true;
+  marcaTentada = tela.sincronizacao.marca;
+  try {
+    if (!sinc.conta) {
+      const quem = await drive('drive/v3/about?fields=user(emailAddress)');
+      if (quem.ok) sinc.conta = ((await quem.json()).user || {}).emailAddress || '';
+    }
+    const meta = await oArquivoNoDrive();
+    let mandar = !meta;
+    if (meta && meta.md5Checksum !== sinc.visto) {
+      const bytes = await (await drive(`drive/v3/files/${meta.id}?alt=media`)).arrayBuffer();
+      const caminho = await guardarNoMotor('santuario.zip', bytes);
+      const nova = await pedirAoMotor(['juntar_o_que_veio', caminho]);
+      const relato = nova.efeito && nova.efeito.relato;
+      if (!relato) throw new Error(nova.recado.texto || 'o arquivo do Drive não pôde ser lido agora');
+      if (relato.chegaram || relato.sairam || relato.conflitos) mostrar(nova);
+      else tela.sincronizacao = nova.sincronizacao;
+      sinc.visto = meta.md5Checksum;
+      mandar = relato.mandar;
+      if (!mandar) sinc.enviada = nova.sincronizacao.marca;
+    }
+    if (mandar || tela.sincronizacao.marca !== sinc.enviada) {
+      const nova = await pedirAoMotor(['empacotar_para_mandar']);
+      const pacote = nova.efeito;
+      if (!pacote || pacote.tipo !== 'pacote') throw new Error(nova.recado.texto || 'o santuário não pôde ser preparado');
+      tela.sincronizacao = nova.sincronizacao;
+      const bytes = await pedir('ler', { caminho: pacote.caminho });
+      if (!sinc.arquivo) await criarNoDrive();
+      const veio = await drive(`upload/drive/v3/files/${sinc.arquivo}?uploadType=media&fields=id,md5Checksum`,
+        { method: 'PATCH', headers: { 'Content-Type': 'application/zip' }, body: bytes });
+      if (!veio.ok) { sinc.arquivo = null; throw new Error('o arquivo não está mais no Drive; tente de novo'); }
+      Object.assign(sinc, { visto: (await veio.json()).md5Checksum, enviada: pacote.marca });
+    }
+    marcaTentada = tela.sincronizacao.marca;
+    Object.assign(sinc, { ultima: 'Última sincronização: ' + new Date().toLocaleString('pt-BR') + '.', erro: '' });
+  } catch (erro) {
+    sinc.erro = 'A sincronização não pôde ser feita agora: ' + erro.message + '.';
+  } finally {
+    sincronizando = false;
+    guardarASinc();
+    contarAFolha();
+    if (sincronizarDeNovo) { sincronizarDeNovo = false; sincronizar(); }
+  }
+}
+
+const sincronizarDaquiAPouco = esperar(() => sincronizar(), 4000);
+
+function depoisDeMudar() {
+  // Depois de cada tela: se o que há aqui já não é o que está no Drive, sincroniza daqui a pouco (uma tentativa por mudança).
+  if (!sinc.ligado || !tela.sincronizacao || tela.sincronizacao.marca === null) return;
+  if (tela.sincronizacao.marca !== sinc.enviada && tela.sincronizacao.marca !== marcaTentada) sincronizarDaquiAPouco();
+}
+
+function pedidoAoDrive(efeito) {
+  if (efeito.fazer === 'ligar') {
+    sinc.cliente = efeito.cliente;
+    guardarASinc();
+    perguntar('O Santware vai abrir a página do Google, para você dar a permissão, e voltar.\n\nO que estiver escrito e ainda não foi guardado se perde. Continuar?', () => irAoGoogle(true));
+  } else if (efeito.fazer === 'desligar') {
+    Object.assign(sinc, { ligado: false, ficha: null, erro: '' });
+    guardarASinc();
+    contarAFolha();
+  } else {
+    sincronizar(true);
+  }
+}
+
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sincronizar(); });
+setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
+
 // ---------- o começo ----------
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // o navegador não apaga o que se guardou
 
-pedir('agir', { acao: null, campos: {} }).then((texto) => { avisar(''); mostrar(JSON.parse(texto)); })
+renovarAFicha();
+pedir('agir', { acao: null, campos: {} }).then((texto) => { avisar(''); mostrar(JSON.parse(texto)); sincronizar(); })
   .catch((erro) => avisar('O Santware não pôde abrir: ' + erro.message, true));
