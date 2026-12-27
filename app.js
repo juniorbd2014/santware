@@ -188,6 +188,11 @@ const PECAS = {
       fora.addEventListener('click', () => agir(peca.tirar));
       linha.append(fora);
     }
+    if (peca.transcrever) {
+      const ouvir = el('a', 'tirar', 'transcrever');
+      ouvir.addEventListener('click', () => transcrever(peca.transcrever));
+      linha.append(ouvir);
+    }
     return linha;
   },
 
@@ -956,6 +961,118 @@ function largarAGravacao() {
   if (gravando.escuta) { try { gravando.escuta.stop(); } catch (_e) { /* já parou */ } }
   gravando.gravacao.stop();
   avisar('A gravação parou porque se saiu do cadastro, e não foi guardada.');
+}
+
+// ---------- transcrever os áudios gravados (o modelo que ouve roda no aparelho: `ouvido.js`) ----------
+
+const TRECHO = 30 * 16000;      // o modelo ouve até 30 segundos de cada vez
+let ouvido = null, ouvindo = null, trechosPedidos = 0;
+const trechosEsperados = new Map();
+
+function oOuvido() {
+  if (!ouvido) {
+    ouvido = new Worker('ouvido.js', { type: 'module' });
+    const falhou = (erro) => {
+      for (const espera of trechosEsperados.values()) espera.falhou(new Error(erro));
+      trechosEsperados.clear();
+      ouvido = null;
+    };
+    ouvido.onmessage = ({ data }) => {
+      if ('aviso' in data) { if (ouvindo) ouvindo.dizer(data.aviso); return; }
+      const espera = trechosEsperados.get(data.numero);
+      trechosEsperados.delete(data.numero);
+      if (!espera) return;
+      if (data.erro) espera.falhou(new Error(data.erro));
+      else espera.feito(data.texto);
+    };
+    ouvido.onerror = (erro) => falhou(erro.message || 'a peça que transcreve não abriu');
+  }
+  return ouvido;
+}
+
+function ouvirOTrecho(som) {
+  return new Promise((feito, falhou) => {
+    trechosPedidos += 1;
+    trechosEsperados.set(trechosPedidos, { feito, falhou });
+    oOuvido().postMessage({ numero: trechosPedidos, som }, [som.buffer]);
+  });
+}
+
+async function oSomDoArquivo(bytes) {
+  // o som do arquivo, num canal só, a 16 mil amostras por segundo
+  const Contexto = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const decodificar = (contexto) => new Promise((feito, falhou) => {
+    const promessa = contexto.decodeAudioData(bytes.slice(0), feito, falhou);
+    if (promessa && promessa.catch) promessa.catch(falhou);
+  });
+  let lido;
+  try {
+    lido = await decodificar(new Contexto(1, 1, 16000));
+  } catch (_erro) {                                           // o navegador que não abre o contexto a 16 mil
+    lido = await decodificar(new Contexto(1, 1, 44100));
+  }
+  const canais = [];
+  for (let qual = 0; qual < lido.numberOfChannels; qual += 1) canais.push(lido.getChannelData(qual));
+  const passo = lido.sampleRate / 16000, som = new Float32Array(Math.floor(lido.length / passo));
+  for (let lugar = 0; lugar < som.length; lugar += 1) {         // a média dos canais e das amostras de cada passo
+    const de = Math.floor(lugar * passo), ate = Math.max(de + 1, Math.floor((lugar + 1) * passo));
+    let soma = 0;
+    for (const canal of canais) for (let amostra = de; amostra < ate; amostra += 1) soma += canal[amostra];
+    som[lugar] = soma / (canais.length * (ate - de));
+  }
+  return som;
+}
+
+function osTrechos(som) {
+  // corta em trechos de até 30 segundos, no ponto mais calado dos últimos 5, para não partir uma palavra
+  const cortes = [0];
+  while (som.length - cortes[cortes.length - 1] > TRECHO) {
+    const comeco = cortes[cortes.length - 1];
+    let melhor = comeco + TRECHO, menor = Infinity;
+    for (let lugar = comeco + TRECHO - 5 * 16000; lugar + 3200 <= comeco + TRECHO; lugar += 1600) {
+      let forca = 0;
+      for (let amostra = lugar; amostra < lugar + 3200; amostra += 1) forca += som[amostra] * som[amostra];
+      if (forca < menor) { menor = forca; melhor = lugar + 1600; }
+    }
+    cortes.push(melhor);
+  }
+  return cortes.map((corte, qual) => som.slice(corte, cortes[qual + 1] ?? som.length));
+}
+
+async function transcrever(pedido) {
+  if (ouvindo) return dizer({ texto: 'Já há uma transcrição em andamento; espere ela acabar, ou pare-a.', cor: 'ambar' });
+  const faixa = el('div', 'ouvindo');
+  const fala = el('span', '', `Transcrevendo «${pedido.nome}»…`);
+  const esta = ouvindo = { parar: false, dizer(texto) { fala.textContent = texto; } };
+  faixa.append(fala, botao('Parar', 'secundario', () => { esta.parar = true; fala.textContent = 'Parando no fim deste trecho…'; }));
+  document.body.append(faixa);
+  const acabar = (texto, cor) => { faixa.remove(); ouvindo = null; dizer({ texto, cor }); };
+  try {
+    if (pedido.antes) await agir(pedido.antes);                 // abre o campo em que o texto entra
+    esta.dizer(`Lendo o som de «${pedido.nome}»…`);
+    let som;
+    try {
+      som = await oSomDoArquivo(await pedir('ler', { caminho: pedido.caminho }));
+    } catch (_erro) {
+      return acabar(`Este navegador não consegue ler o som de «${pedido.nome}».`, 'ambar');
+    }
+    const trechos = osTrechos(som);
+    let ouvidos = 0;
+    for (const [qual, trecho] of trechos.entries()) {
+      if (esta.parar) break;
+      esta.dizer(`Transcrevendo «${pedido.nome}»: trecho ${qual + 1} de ${trechos.length}. Pode continuar usando o Santware.`);
+      const texto = await ouvirOTrecho(trecho);
+      if (!texto || /^[\[(].*[\])]$/.test(texto)) continue;     // [música], (silêncio): não é fala
+      const campo = documentos.get(pedido.chave);
+      if (!campo) return acabar('A transcrição parou: o campo da descrição não está mais à vista.', 'ambar');
+      campo.acrescentar(texto);
+      ouvidos += 1;
+    }
+    acabar(ouvidos ? `Transcrito: o que se ouve em «${pedido.nome}» entrou no fim da descrição. Confira, corrija e guarde.`
+      : `Não se ouviu fala em «${pedido.nome}».`, ouvidos ? 'verde' : 'ambar');
+  } catch (erro) {
+    acabar('A transcrição não pôde ser feita: ' + erro.message, 'ambar');
+  }
 }
 
 // ---------- o começo ----------
