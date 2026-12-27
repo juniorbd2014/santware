@@ -632,6 +632,78 @@ function parteDeEquacao(texto, aoMudar) {
   const desenho = el('div', 'lido previa');
   let antes = texto;
 
+  // (do pesquisador, 27/12/2026: «quando se escreve D= não autocompleta com o valor e a unidade») Depois do sinal de
+  // igual a caixa mostra o resultado, «D= 0,1 m», e a unidade troca-se ali mesmo, como texto: «D= 0,1 cm» vira «D= 10 cm».
+  // O que se guarda é o de sempre, sem o número: «D=», ou «D em cm=» quando a unidade foi trocada.
+  let sabido = [];                             // de cada linha, o resultado que a conta deu: a unidade e se foi pedida
+  const NUMERO = /^\s*[-−+]?[\d.,]+(?:[eE][-+]?\d+)?\s*/;
+  const igualada = (parte) => [['(', ')'], ['{', '}'], ['[', ']']].every(([abre, fecha]) => parte.split(abre).length === parte.split(fecha).length);
+
+  function partir(linha) {
+    // a conta, o sinal de igual que calcula e o que vem depois dele (o resultado); null se a linha não calcula
+    const igual = linha.lastIndexOf('=');
+    const zona = linha.slice(igual + 1);
+    if (igual < 1 || ':<>!'.includes(linha[igual - 1]) || /[;→|=]/.test(zona) || !igualada(zona)) return null;
+    let conta = linha.slice(0, igual).trim(), pedida = '';
+    if (!conta || !igualada(conta)) return null;
+    const em = /^(.*?)\s+em\s+(\S.*)$/.exec(conta);
+    if (em) { conta = em[1].trim(); pedida = em[2].trim(); }
+    return { igual, conta, pedida, zona, escrita: zona.replace(NUMERO, '').trim() };
+  }
+
+  function guardada(linha, qual) {
+    const parte = partir(linha);
+    if (!parte) return linha;
+    // a unidade que está escrita é a que a conta deu a esta linha (ou a esta conta, se as linhas mudaram de lugar)?
+    const dada = [sabido[qual], ...sabido].find((antes) => antes && antes.unidade === parte.escrita
+      && (antes === sabido[qual] || antes.conta === parte.conta));
+    let unidade = parte.escrita;
+    if (!parte.zona.trim()) unidade = parte.pedida;            // nada depois do igual
+    else if (dada && !dada.pedida) unidade = '';               // é a que a conta deu, não foi pedida
+    return parte.conta + (unidade ? ` em ${unidade}=` : '=');
+  }
+
+  const guardado = () => area.value.split('\n').map(guardada).join('\n');
+  const lugarDoCursor = () => {
+    const ate = area.value.slice(0, area.selectionStart);
+    return [ate.split('\n').length - 1, ate.length - ate.lastIndexOf('\n') - 1];
+  };
+  const naZona = () => {
+    const [qual, coluna] = lugarDoCursor();
+    const parte = partir(area.value.split('\n')[qual]);
+    return !!parte && coluna > parte.igual;
+  };
+  let enviado = null;
+
+  function osResultados(resultados) {
+    if (!resultados || guardado() !== enviado) return;         // escreveu-se mais depois do pedido: vale o próximo
+    const linhas = area.value.split('\n');
+    const focado = document.activeElement === area;
+    const [daqui, coluna] = lugarDoCursor();
+    let novaColuna = coluna;
+    sabido = resultados.slice();
+    resultados.forEach((resultado, qual) => {
+      const parte = resultado && linhas[qual] !== undefined ? partir(linhas[qual]) : null;
+      if (!parte || parte.conta !== resultado.conta) return;
+      const mexendo = focado && qual === daqui && coluna > parte.igual && parte.zona.trim() && parte.escrita !== resultado.unidade;
+      if (mexendo) return;                                     // está trocando a unidade: não se escreve por cima
+      const nova = (parte.pedida ? parte.conta + '=' : linhas[qual].slice(0, parte.igual + 1)) + ' ' + `${resultado.valor} ${resultado.unidade}`.trim();
+      if (qual === daqui) {
+        novaColuna = coluna > parte.igual ? Math.max(nova.lastIndexOf('=') + 1, nova.length - (linhas[qual].length - coluna))
+          : Math.min(coluna, nova.lastIndexOf('='));
+      }
+      linhas[qual] = nova;
+    });
+    const novo = linhas.join('\n');
+    if (novo === area.value) return;
+    area.value = antes = novo;
+    if (focado) {
+      const lugar = linhas.slice(0, daqui).join('\n').length + (daqui ? 1 : 0) + Math.min(novaColuna, linhas[daqui].length);
+      area.setSelectionRange(lugar, lugar);
+    }
+    crescer(area);
+  }
+
   const por = ([novo, cursor]) => {
     area.value = novo;
     area.setSelectionRange(cursor, cursor);
@@ -640,7 +712,9 @@ function parteDeEquacao(texto, aoMudar) {
   };
   area.addEventListener('input', () => {
     const agora = area.value, p = area.selectionStart;
-    if (agora.length === antes.length + 1 && p && agora.slice(0, p - 1) === antes.slice(0, p - 1) && agora.slice(p) === antes.slice(p - 1)) {
+    if (naZona() && !(agora[p - 1] === '\n' && agora.length === antes.length + 1)) {
+      // na unidade do resultado escreve-se como texto: as teclas do MathCad não valem ali
+    } else if (agora.length === antes.length + 1 && p && agora.slice(0, p - 1) === antes.slice(0, p - 1) && agora.slice(p) === antes.slice(p - 1)) {
       if (ESPECIAIS.includes(agora[p - 1])) por(escrever(antes, p - 1, agora[p - 1]));      // uma tecla do MathCad
     } else if (agora.length === antes.length - 1 && agora.slice(0, p) === antes.slice(0, p) && agora.slice(p) === antes.slice(p + 1)) {
       por(apagar(antes, p + 1));                                   // apagar para trás, como no MathCad
@@ -661,8 +735,18 @@ function parteDeEquacao(texto, aoMudar) {
     });
     barra.append(tecla);
   }
+  area.addEventListener('blur', aoMudar);                       // ao sair, a unidade que ficou pela metade volta à que vale
   no.append(area, barra, desenho);
-  return { no, area, aoMudar, ler: () => ({ tipo: 'equacao', texto: area.value }), previa(mostra) { desenho.innerHTML = mostra ? mostra.html : ''; } };
+  return {
+    no,
+    area,
+    aoMudar,
+    ler() { enviado = guardado(); return { tipo: 'equacao', texto: enviado }; },
+    previa(mostra) {
+      desenho.innerHTML = mostra ? mostra.html : '';
+      if (mostra) osResultados(mostra.linhas);
+    },
+  };
 }
 
 // ---------- a planilha que se escreve ----------
