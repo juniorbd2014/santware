@@ -37,20 +37,25 @@ const aLigacao = (id) => (id == null ? sinc : (sinc.outros || {})[id] || null);
   guardarASinc();
 })();
 
-(() => {
-  // O link de um santuário: `?entrar=` e, em base64, o que o convidado precisa. Sai do endereço e fica guardado até entrar.
-  const codigo = new URLSearchParams(location.search).get('entrar');
-  if (!codigo) return;
-  history.replaceState(null, '', location.pathname);
+function oConviteDe(codigo) {
+  // O que vem depois de `?entrar=` no link de um santuário (em base64, o que o convidado precisa), conferido.
   try {
     const bytes = Uint8Array.from(atob(codigo.replace(/-/g, '+').replace(/_/g, '/')), (letra) => letra.charCodeAt(0));
     const convite = JSON.parse(new TextDecoder().decode(bytes));
     if (!/^[0-9a-f]{12}$/.test(convite.i) || !/^[A-Za-z0-9_-]{10,200}$/.test(convite.f) || !/^[A-Za-z0-9_-]{20,200}$/.test(convite.k)
       || !/^[A-Za-z0-9_.-]{10,200}\.apps\.googleusercontent\.com$/.test(convite.c) || typeof convite.n !== 'string') throw new Error('forma');
-    sinc.convite = { i: convite.i, n: convite.n.slice(0, 80), f: convite.f, c: convite.c, k: convite.k, codigo, passo: 'novo' };
+    return { i: convite.i, n: convite.n.slice(0, 80), f: convite.f, c: convite.c, k: convite.k, codigo, passo: 'novo' };
   } catch (_e) {
-    sinc.convite = { erro: 'Esse link não é de um santuário do Santware.' };
+    return null;
   }
+}
+
+(() => {
+  // Aberta por um link de santuário: o convite sai do endereço e fica guardado até a pessoa entrar.
+  const codigo = new URLSearchParams(location.search).get('entrar');
+  if (!codigo) return;
+  history.replaceState(null, '', location.pathname);
+  sinc.convite = oConviteDe(codigo) || { erro: 'Esse link não é de um santuário do Santware.' };
   guardarASinc();
 })();
 
@@ -201,6 +206,7 @@ function mostrar(nova) {
   if (efeito.tipo === 'drive') pedidoAoDrive(efeito);
   if (efeito.tipo === 'compartilhar') compartilhar(efeito);
   if (efeito.tipo === 'entrou') renovarAFicha(efeito.id);
+  if (efeito.tipo === 'leitor') lerOCodigo();
   depoisDeMudar();
   const destacado = document.querySelector('.versiculo.destacado');
   if (destacado && efeito.tipo === 'topo') destacado.scrollIntoView({ block: 'center' });
@@ -266,7 +272,7 @@ const PECAS = {
   qr(peca) {
     const borda = 4, lado = peca.linhas.length + 2 * borda, ponto = 6;
     const desenho = document.createElement('canvas');
-    desenho.className = 'qr';
+    desenho.className = 'qr' + (peca.linhas.length > 45 ? ' grande' : '');   // o do link de um santuário tem mais quadrados
     desenho.width = desenho.height = lado * ponto;
     const tinta = desenho.getContext('2d');
     tinta.fillStyle = '#ffffff';
@@ -1638,6 +1644,86 @@ async function seguirOConvite() {
     guardarASinc();
     await agir(['entrar_por_link', convite.codigo]);
     sincronizar(true);
+  }
+}
+
+// ---------- o leitor de código QR ----------
+
+// (do pesquisador, 28/12/2026) «Coloque um leitor de QR code para ele adicionar santuários de outros usuários.» A câmera
+// do aparelho, por cima da página; o código lido segue o mesmo caminho de quem abre o link. A imagem não sai do aparelho.
+
+async function oLeitorDeCodigos() {
+  // O leitor do próprio aparelho, quando há; se não, o jsQR, que vem com o Santware.
+  if ('BarcodeDetector' in window) {
+    try {
+      if ((await BarcodeDetector.getSupportedFormats()).includes('qr_code')) {
+        const leitor = new BarcodeDetector({ formats: ['qr_code'] });
+        return async (quadro) => { const achados = await leitor.detect(quadro).catch(() => []); return achados.length ? achados[0].rawValue : ''; };
+      }
+    } catch (_e) { /* fica o jsQR */ }
+  }
+  if (!window.jsQR) {
+    await new Promise((feito, falhou) => {
+      const peca = document.createElement('script');
+      peca.src = 'jsQR.js';
+      peca.onload = feito;
+      peca.onerror = () => falhou(new Error('o leitor não pôde ser aberto'));
+      document.head.append(peca);
+    });
+  }
+  return async (quadro) => {
+    const pontos = quadro.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, quadro.width, quadro.height);
+    const achado = window.jsQR(pontos.data, pontos.width, pontos.height);
+    return achado ? achado.data : '';
+  };
+}
+
+function oCodigoLido(texto) {
+  let codigo = null;
+  try { codigo = new URL(texto).searchParams.get('entrar'); } catch (_e) { /* não é um endereço */ }
+  const convite = codigo && oConviteDe(codigo);
+  if (!convite) return dizer({ texto: 'Este código não é de um santuário do Santware.', cor: 'ambar' });
+  sinc.convite = convite;
+  guardarASinc();
+  seguirOConvite();
+}
+
+async function lerOCodigo() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return dizer({ texto: 'Este aparelho não deixa a página usar a câmera.', cor: 'ambar' });
+  let fluxo;
+  try {
+    fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+  } catch (_e) {
+    return dizer({ texto: 'O Santware não pôde usar a câmera. Dê a permissão da câmera e toque de novo em «Ler código QR».', cor: 'ambar' });
+  }
+  const fundo = el('div', 'leitor');
+  const video = el('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.setAttribute('playsinline', '');
+  video.srcObject = fluxo;
+  let aberto = true;
+  const fechar = () => { aberto = false; fluxo.getTracks().forEach((trilha) => trilha.stop()); fundo.remove(); };
+  fundo.append(el('p', 'texto', 'Aponte a câmera para o código QR do santuário.'), video, botao('Cancelar', 'secundario', fechar));
+  document.body.append(fundo);
+  try {
+    await video.play();
+    const ler = await oLeitorDeCodigos();
+    const quadro = document.createElement('canvas');
+    while (aberto) {
+      if (video.readyState >= 2 && video.videoWidth) {
+        const escala = Math.min(1, 900 / Math.max(video.videoWidth, video.videoHeight));
+        quadro.width = Math.round(video.videoWidth * escala);
+        quadro.height = Math.round(video.videoHeight * escala);
+        quadro.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0, quadro.width, quadro.height);
+        const texto = await ler(quadro);
+        if (texto && aberto) { fechar(); return oCodigoLido(texto); }
+      }
+      await new Promise((feito) => setTimeout(feito, 200));
+    }
+  } catch (erro) {
+    if (aberto) fechar();
+    dizer({ texto: 'Não foi possível ler o código: ' + erro.message + '.', cor: 'vermelho' });
   }
 }
 

@@ -215,5 +215,10 @@ table.planilha td.simbolo, table.planilha input.simbolo { color: var(--vivo); }
 
 /* (do pesquisador, 28/12/2026) o código QR e o endereço, para qualquer pessoa instalar no celular */
 .qr { display: block; width: min(260px, 78vw); height: auto; margin: 8px auto 14px; border-radius: 10px; image-rendering: pixelated; }
+.qr.grande { width: min(340px, 90vw); }
+.leitor { position: fixed; inset: 0; z-index: 45; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; padding: 18px; }
+.leitor video { width: 100%; max-width: 520px; max-height: 68vh; border-radius: 14px; background: #111; object-fit: cover; }
+.leitor .texto { color: #fff; text-align: center; margin: 0; }
 .endereco { text-align: center; margin: 0 0 14px; overflow-wrap: anywhere; }
 .endereco .fileira { justify-content: center; margin-top: 10px; }
