@@ -233,6 +233,43 @@ function pontinhos(acao, opcoes) {
 }
 
 const PECAS = {
+  // (do pesquisador, 28/12/2026) «o link do github e o QRCode em uma aba do aplicativo para qualquer pessoa instalar»
+  qr(peca) {
+    const borda = 4, lado = peca.linhas.length + 2 * borda, ponto = 6;
+    const desenho = document.createElement('canvas');
+    desenho.className = 'qr';
+    desenho.width = desenho.height = lado * ponto;
+    const tinta = desenho.getContext('2d');
+    tinta.fillStyle = '#ffffff';
+    tinta.fillRect(0, 0, desenho.width, desenho.height);
+    tinta.fillStyle = '#000000';
+    peca.linhas.forEach((linha, y) => {
+      for (let x = 0; x < linha.length; x += 1) {
+        if (linha[x] === '1') tinta.fillRect((x + borda) * ponto, (y + borda) * ponto, ponto, ponto);
+      }
+    });
+    return desenho;
+  },
+
+  endereco(peca) {
+    const caixa = el('div', 'endereco');
+    const link = el('a', 'nome', peca.texto);
+    link.href = peca.texto;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    caixa.append(link);
+    const botoes = el('div', 'fileira');
+    const copiar = botao('Copiar o link', 'secundario', async () => {
+      try { await navigator.clipboard.writeText(peca.texto); copiar.textContent = 'Copiado'; } catch (erro) { copiar.textContent = 'Não foi possível copiar'; }
+    });
+    botoes.append(copiar);
+    if (navigator.share) {
+      botoes.append(botao('Compartilhar', 'principal', () => { navigator.share({ title: 'Santware', url: peca.texto }).catch(() => {}); }));
+    }
+    caixa.append(botoes);
+    return caixa;
+  },
+
   texto(peca) {
     const no = el('p', `texto cor-${peca.cor} letra-${peca.letra}`, peca.texto);
     if (peca.acima) no.style.marginTop = peca.acima + 'px';
@@ -474,7 +511,7 @@ function oMenu() {
   }
   menu.append(el('hr'));
   for (const [nome, acao] of [['Bíblia', ['abrir_a_biblia']], ['Manual das equações', ['abrir_o_manual']],
-    ['Levar os dados para outro aparelho', ['levar_dados']]]) {
+    ['Levar os dados para outro aparelho', ['levar_dados']], ['Instalar em outro celular', ['abrir_o_instalar']]]) {
     const linha = el('button', 'do-menu', nome);
     linha.type = 'button';
     linha.addEventListener('click', () => { fecharOMenu(); agir(acao); });

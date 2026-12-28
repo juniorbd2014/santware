@@ -212,3 +212,8 @@ table.planilha td.simbolo, table.planilha input.simbolo { color: var(--vivo); }
 .pontinhos .menu a.excluir { color: var(--vermelho); }
 .texto-com-pontinhos { display: flex; align-items: flex-start; gap: 6px; }
 .texto-com-pontinhos .texto { flex: 1 1 auto; min-width: 0; }
+
+/* (do pesquisador, 28/12/2026) o código QR e o endereço, para qualquer pessoa instalar no celular */
+.qr { display: block; width: min(260px, 78vw); height: auto; margin: 8px auto 14px; border-radius: 10px; image-rendering: pixelated; }
+.endereco { text-align: center; margin: 0 0 14px; overflow-wrap: anywhere; }
+.endereco .fileira { justify-content: center; margin-top: 10px; }
