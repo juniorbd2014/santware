@@ -40,9 +40,9 @@ document.getElementById('voltar').addEventListener('click', () => voltar('desist
 function abrir() {
   if (!window.google || !google.picker) return dizer('O seletor do Google ainda não carregou. Confira a internet e toque de novo.');
   const vista = new google.picker.DocsView(google.picker.ViewId.DOCS).setFileIds(convite.f).setMode(google.picker.DocsViewMode.LIST);
-  new google.picker.PickerBuilder()
-    .setOAuthToken(ligacao.ficha)
-    .setDeveloperKey(ligacao.chave)
+  const seletor = new google.picker.PickerBuilder().setOAuthToken(ligacao.ficha);
+  if (ligacao.chave) seletor.setDeveloperKey(ligacao.chave);     // (os links antigos traziam uma chave de API; não é precisa)
+  seletor
     .setAppId(ligacao.cliente.split('-')[0])                   // o número do projeto do Google: o começo do ID do cliente
     .addView(vista)
     .setCallback((dados) => {

@@ -42,9 +42,9 @@ function oConviteDe(codigo) {
   try {
     const bytes = Uint8Array.from(atob(codigo.replace(/-/g, '+').replace(/_/g, '/')), (letra) => letra.charCodeAt(0));
     const convite = JSON.parse(new TextDecoder().decode(bytes));
-    if (!/^[0-9a-f]{12}$/.test(convite.i) || !/^[A-Za-z0-9_-]{10,200}$/.test(convite.f) || !/^[A-Za-z0-9_-]{20,200}$/.test(convite.k)
+    if (!/^[0-9a-f]{12}$/.test(convite.i) || !/^[A-Za-z0-9_-]{10,200}$/.test(convite.f) || (convite.k !== undefined && !/^[A-Za-z0-9_-]{20,200}$/.test(convite.k))
       || !/^[A-Za-z0-9_.-]{10,200}\.apps\.googleusercontent\.com$/.test(convite.c) || typeof convite.n !== 'string') throw new Error('forma');
-    return { i: convite.i, n: convite.n.slice(0, 80), f: convite.f, c: convite.c, k: convite.k, codigo, passo: 'novo' };
+    return { i: convite.i, n: convite.n.slice(0, 80), f: convite.f, c: convite.c, k: convite.k || '', codigo, passo: 'novo' };
   } catch (_e) {
     return null;
   }
@@ -1583,12 +1583,15 @@ function pedidoAoDrive(efeito) {
 // Santware a permissão de ler e escrever nesse arquivo, e em nenhum outro); o seletor abre numa página à parte, `seletor.html`.
 
 function compartilhar(efeito) {
-  if (!sinc.ligado || !sinc.cliente) return dizer({ texto: 'Ligue antes a sincronização com o Google Drive (☰ → «Sincronização com o computador»).', cor: 'ambar' });
-  if (!navigator.onLine) return dizer({ texto: 'Sem internet: o santuário compartilha-se quando houver.', cor: 'ambar' });
-  if (!fichaDe(sinc)) return perguntar('A ligação com o Google venceu. O Santware vai abrir a página do Google e voltar; depois, toque de novo em «Compartilhar este santuário».\n\nContinuar?', () => irAoGoogle(true));
-  perguntar(`Compartilhar o santuário «${efeito.nome}»?\n\nEle vai para um arquivo do seu Google Drive, e QUALQUER PESSOA COM O LINK poderá ler e mudar tudo o que ele guarda.`, async () => {
+  // (do pesquisador, 28/12/2026: «simplesmente aparecer um QRCode e um link») Sem passos e sem pergunta: o arquivo do
+  // santuário cria-se no Drive de quem compartilha, abre-se a quem tem o link, e a folha mostra o código e o link.
+  if (!sinc.ligado || !sinc.cliente) return dizer({ texto: 'Para ter o link, ligue antes a sincronização com o Google Drive (☰ → «Sincronização com o computador»).', cor: 'ambar' });
+  if (!navigator.onLine) return dizer({ texto: 'Sem internet: o link cria-se quando houver.', cor: 'ambar' });
+  if (!fichaDe(sinc)) return perguntar('A ligação com o Google venceu. O Santware vai abrir a página do Google e voltar; depois, toque de novo em «Link e código QR».\n\nContinuar?', () => irAoGoogle(true));
+  avisar('Criando o link do santuário…');
+  (async () => {
     try {
-      const ligacao = { cliente: sinc.cliente, chave: efeito.chave, ficha: sinc.ficha, vence: sinc.vence, conta: sinc.conta || '' };
+      const ligacao = { cliente: sinc.cliente, chave: '', ficha: sinc.ficha, vence: sinc.vence, conta: sinc.conta || '' };
       const pasta = await aPastaNoDrive(ligacao);
       ligacao.arquivo = await criarNoDriveUm(ligacao, { name: efeito.arquivo, mimeType: 'application/zip', parents: [pasta] });
       if (!ligacao.arquivo) throw new Error('o arquivo não pôde ser criado no Drive');
@@ -1599,12 +1602,14 @@ function compartilhar(efeito) {
       sinc.outros = sinc.outros || {};
       sinc.outros[efeito.id] = ligacao;
       guardarASinc();
-      await agir(['santuario_compartilhado', efeito.id, ESTE_ENDERECO, ligacao.arquivo, ligacao.cliente, ligacao.chave]);
+      await agir(['santuario_compartilhado', efeito.id, ESTE_ENDERECO, ligacao.arquivo, ligacao.cliente]);
+      avisar('');
       sincronizar(true);
     } catch (erro) {
-      dizer({ texto: 'Não foi possível compartilhar: ' + erro.message + '.', cor: 'vermelho' });
+      avisar('');
+      dizer({ texto: 'Não foi possível criar o link: ' + erro.message + '.', cor: 'vermelho' });
     }
-  });
+  })();
 }
 
 async function seguirOConvite() {
@@ -1621,7 +1626,7 @@ async function seguirOConvite() {
   }
   if (convite.passo === 'novo') {
     return perguntar(`Entrar no santuário «${convite.n}»?\n\nO Santware vai abrir a página do Google, para você entrar com a sua conta, e depois vai pedir que você toque no arquivo do santuário, para confirmar.`, () => {
-      sinc.outros[convite.i] = { cliente: convite.c, chave: convite.k, arquivo: convite.f };
+      sinc.outros[convite.i] = { cliente: convite.c, chave: convite.k || '', arquivo: convite.f };
       convite.passo = 'ficha';
       guardarASinc();
       if (fichaDe(sinc.outros[convite.i])) return seguirOConvite();
