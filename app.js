@@ -328,6 +328,10 @@ const PECAS = {
   lido(peca) {
     const no = el('div', 'lido cor-' + peca.cor);
     no.innerHTML = peca.html;      // é o Python do próprio Santware que o escreve, com o texto da pessoa já protegido
+    if (peca.marcar !== null && peca.marcar !== undefined) {       // aqui se marca um trecho, para classificar
+      no.dataset.marcar = peca.marcar;
+      no.classList.add('marcavel');
+    }
     return no;
   },
 
@@ -360,6 +364,43 @@ const PECAS = {
 
   gravador(peca) { return gravador(peca); },
 };
+
+// ---------- classificar o trecho marcado (do pesquisador, 28/12/2026) ----------
+// «Primeiro eu seleciono a parte da descrição que quero classificar (marcar o texto), depois eu escolho se é problema ou outros.»
+// Marcado um trecho na descrição da experiência, as classes aparecem embaixo da tela; tocar numa leva o trecho ao departamento.
+
+const CLASSES = [['problema', 'Problema'], ['conversa', 'Conversa com Deus'], ['descricao', 'Descrição'], ['planejamento', 'Planejamento']];
+let marcado = null;
+const barraDasClasses = el('div');
+barraDasClasses.id = 'classes';
+barraDasClasses.hidden = true;
+barraDasClasses.addEventListener('pointerdown', (evento) => evento.preventDefault());     // tocar na barra não desfaz a marca
+document.body.append(barraDasClasses);
+
+function verOTrechoMarcado() {
+  const escolha = document.getSelection();
+  const texto = escolha ? escolha.toString().trim() : '';
+  let no = texto && escolha.anchorNode ? escolha.anchorNode : null;
+  if (no && no.nodeType !== 1) no = no.parentElement;
+  no = no ? no.closest('[data-marcar]') : null;
+  if (!no) { marcado = null; barraDasClasses.hidden = true; return; }
+  marcado = { numero: Number(no.dataset.marcar), texto };
+  barraDasClasses.replaceChildren(el('div', 'trecho', '«' + (texto.length > 70 ? texto.slice(0, 70) + '…' : texto) + '» já é:'));
+  for (const [classe, nome] of CLASSES) {
+    const botao = el('button', 'botao secundario', nome);
+    botao.type = 'button';
+    botao.addEventListener('click', () => {
+      const { numero, texto: trecho } = marcado || {};
+      barraDasClasses.hidden = true;
+      if (document.getSelection()) document.getSelection().removeAllRanges();
+      if (trecho) agir(['classificar', numero, classe, trecho]);
+    });
+    barraDasClasses.append(botao);
+  }
+  barraDasClasses.hidden = false;
+}
+let esperaDaMarca = null;
+document.addEventListener('selectionchange', () => { clearTimeout(esperaDaMarca); esperaDaMarca = setTimeout(verOTrechoMarcado, 300); });
 
 // ---------- o menu ----------
 

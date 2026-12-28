@@ -179,6 +179,12 @@ table.planilha td.simbolo, table.planilha input.simbolo { color: var(--vivo); }
 #texto-da-pergunta { white-space: pre-wrap; color: var(--texto); overflow-wrap: anywhere; }
 #botoes-da-pergunta { justify-content: flex-end; }
 
+.marcavel { user-select: text; -webkit-user-select: text; }
+#classes { position: fixed; left: 10px; right: 10px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 45; background: var(--chapa);
+  border-radius: 14px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, .55); display: flex; flex-wrap: wrap; gap: 8px; }
+#classes[hidden] { display: none; }
+#classes .trecho { flex: 1 0 100%; color: var(--apagado, #9aa3c7); font-size: 13px; }
+#classes button { flex: 1 1 40%; }
 #aviso { position: fixed; left: 14px; right: 14px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 50; background: var(--chapa);
   color: var(--texto); border-radius: 12px; padding: 12px 14px; text-align: center; box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
 
