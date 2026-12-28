@@ -101,12 +101,18 @@ function botao(texto, tipo, aoTocar) {
   return no;
 }
 
+// (do pesquisador, 28/12/2026: «Antes aparecia um aviso quando havia uma atualização») O aviso da versão nova não se perde:
+// outro recado passa por cima dele só enquanto dura, e ele volta; fica até a pessoa tocar nele.
+var haNova = false;
+const AVISO_DA_NOVA = 'Há uma versão nova do Santware. Guarde o que estiver escrevendo e toque aqui para atualizar.';
+
 function avisar(texto, fica) {
   const aviso = $('aviso');
+  if (!texto && haNova) { texto = AVISO_DA_NOVA; fica = true; }
   aviso.textContent = texto || '';
   aviso.hidden = !texto;
   clearTimeout(avisar.depois);
-  if (texto && !fica) avisar.depois = setTimeout(() => { aviso.hidden = true; }, 20000);
+  if (texto && !fica) avisar.depois = setTimeout(() => avisar(''), 20000);
 }
 
 const esperar = (fazer, quanto) => {
@@ -1737,9 +1743,12 @@ setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }
 // tocou em nada, a página recarrega sozinha; se já está usando, um aviso fica à vista, e tocar nele atualiza.
 let montagem = '';                                  // a versão que está no aparelho, para se ver no menu
 let mexeu = false;
-let haNova = false;
+let atualizou = false;                              // esta abertura é a da versão que acabou de chegar
+try { atualizou = sessionStorage.getItem('santware-atualizou') === 'sim'; sessionStorage.removeItem('santware-atualizou'); } catch (_e) { /* sem a marca */ }
+const atualizar = () => { try { sessionStorage.setItem('santware-atualizou', 'sim'); } catch (_e) { /* sem a marca */ } location.reload(); };
+const dizerQueAtualizou = () => { if (atualizou && !haNova) avisar('O Santware foi atualizado' + (montagem ? ' (versão ' + montagem + ')' : '') + '.'); };
 document.addEventListener('pointerdown', () => { mexeu = true; }, { once: true, capture: true });
-$('aviso').addEventListener('click', () => { if (haNova) location.reload(); });
+$('aviso').addEventListener('click', () => { if (haNova) atualizar(); });
 if ('serviceWorker' in navigator) {
   const tinha = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((registro) => {
@@ -1749,12 +1758,12 @@ if ('serviceWorker' in navigator) {
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!tinha) return;                             // a primeira instalação não é versão nova
-    if (!mexeu) return location.reload();
+    if (!mexeu) return atualizar();                  // a pessoa ainda não tocou em nada: recarrega e diz que atualizou
     haNova = true;
-    avisar('Há uma versão nova do Santware. Guarde o que estiver escrevendo e toque aqui para atualizar.', true);
+    avisar(AVISO_DA_NOVA, true);
   });
   fetch('versao.txt').then((veio) => (veio.ok ? veio.text() : '')).then((texto) => {
-    if (/^[0-9a-f]{6,16}$/.test(texto)) { montagem = texto.slice(0, 6); if (typeof tela !== 'undefined' && tela) oMenu(); }
+    if (/^[0-9a-f]{6,16}$/.test(texto)) { montagem = texto.slice(0, 6); if (typeof tela !== 'undefined' && tela) { oMenu(); dizerQueAtualizou(); } }
   }).catch(() => {});
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // o navegador não apaga o que se guardou
@@ -1762,6 +1771,7 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 if (!sinc.convite) renovarAFicha();                             // (com um convite em andamento, a ida ao Google é a dele)
 pedir('agir', { acao: null, campos: {} }).then((texto) => {
   avisar('');
+  dizerQueAtualizou();
   mostrar(JSON.parse(texto));
   if (sinc.convite) return seguirOConvite();
   if (oAberto() != null) renovarAFicha(oAberto());             // o santuário compartilhado que ficou aberto
