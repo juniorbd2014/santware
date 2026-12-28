@@ -201,6 +201,30 @@ function montar(pecas, onde) {
   for (const area of onde.querySelectorAll('textarea')) crescer(area);
 }
 
+// (do pesquisador, 28/12/2026) «tenha três pontinhos na frente que ao clicar aparece a opção de excluir»
+function fecharOsPontinhos() {
+  document.querySelectorAll('.pontinhos .excluir').forEach((no) => no.remove());
+}
+document.addEventListener('click', fecharOsPontinhos);
+
+function pontinhos(acao) {
+  const caixa = el('span', 'pontinhos');
+  const tres = el('a', 'tres', '⋮');
+  tres.setAttribute('role', 'button');
+  tres.setAttribute('aria-label', 'mais opções');
+  tres.addEventListener('click', (evento) => {
+    evento.stopPropagation();
+    const aberto = caixa.querySelector('.excluir');
+    fecharOsPontinhos();
+    if (aberto) return;
+    const excluir = el('a', 'excluir', 'Excluir');
+    excluir.addEventListener('click', (outro) => { outro.stopPropagation(); fecharOsPontinhos(); agir(acao); });
+    caixa.append(excluir);
+  });
+  caixa.append(tres);
+  return caixa;
+}
+
 const PECAS = {
   texto(peca) {
     const no = el('p', `texto cor-${peca.cor} letra-${peca.letra}`, peca.texto);
@@ -211,11 +235,7 @@ const PECAS = {
   balao(peca) {
     const balao = el('div', 'balao de-' + peca.lado);
     const cabecalho = el('div', 'cabecalho', peca.cabecalho);
-    if (peca.tirar) {
-      const fora = el('a', 'tirar', 'tirar');
-      fora.addEventListener('click', () => agir(peca.tirar));
-      cabecalho.append(' ', fora);
-    }
+    if (peca.tirar) cabecalho.append(' ', pontinhos(peca.tirar));
     balao.append(cabecalho);
     if (peca.titulo) {
       const titulo = el(peca.acao ? 'a' : 'div', 'titulo', peca.titulo);
@@ -231,11 +251,7 @@ const PECAS = {
     const nome = el(peca.acao ? 'a' : 'span', 'nome', peca.texto);
     if (peca.acao) nome.addEventListener('click', () => agir(peca.acao));
     linha.append(nome);
-    if (peca.tirar) {
-      const fora = el('a', 'tirar', 'tirar');
-      fora.addEventListener('click', () => agir(peca.tirar));
-      linha.append(fora);
-    }
+    if (peca.tirar) linha.append(pontinhos(peca.tirar));
     if (peca.transcrever) {
       const ouvir = el('a', 'tirar', 'transcrever');
       ouvir.addEventListener('click', () => transcrever(peca.transcrever));
@@ -262,7 +278,10 @@ const PECAS = {
     no.append(el('span', 'nome', peca.nome));
     if (peca.estado) no.append(el('span', 'estado', peca.estado));
     no.addEventListener('click', () => agir(peca.acao));
-    return no;
+    if (!peca.excluir) return no;
+    const linha = el('div', 'linha-do-item');
+    linha.append(no, pontinhos(peca.excluir));
+    return linha;
   },
 
   achado(peca) {

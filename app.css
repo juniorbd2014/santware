@@ -199,3 +199,13 @@ table.planilha td.simbolo, table.planilha input.simbolo { color: var(--vivo); }
 .balao .cabecalho { color: var(--apagado); font-size: 12px; margin-bottom: 3px; white-space: normal; }
 .balao .titulo { display: block; font-weight: 600; margin-bottom: 3px; white-space: normal; }
 .balao a.titulo { color: var(--vivo); }
+
+/* os três pontinhos, que abrem a opção de excluir (do pesquisador, 28/12/2026) */
+.linha-do-item { display: flex; align-items: stretch; gap: 4px; }
+.linha-do-item .item { flex: 1 1 auto; min-width: 0; }
+.pontinhos { position: relative; flex: none; display: inline-flex; align-items: center; white-space: normal; }
+.pontinhos .tres { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; min-height: 34px; font-size: 20px;
+  font-weight: 700; color: var(--apagado); border-radius: 10px; cursor: pointer; user-select: none; }
+.pontinhos .excluir { position: absolute; right: 0; top: 100%; z-index: 5; background: var(--campo); color: var(--vermelho);
+  border: 1px solid var(--chapa); border-radius: 10px; padding: 10px 18px; font-size: 15px; font-weight: 600; white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .45); cursor: pointer; }
