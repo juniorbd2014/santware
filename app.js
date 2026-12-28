@@ -261,7 +261,7 @@ const PECAS = {
     const nome = el(peca.acao ? 'a' : 'span', 'nome', peca.texto);
     if (peca.acao) nome.addEventListener('click', () => agir(peca.acao));
     linha.append(nome);
-    if (peca.tirar) linha.append(pontinhos(peca.tirar));
+    if (peca.tirar) linha.append(pontinhos(peca.tirar, peca.opcoes));
     if (peca.transcrever) {
       const ouvir = el('a', 'tirar', 'transcrever');
       ouvir.addEventListener('click', () => transcrever(peca.transcrever));
