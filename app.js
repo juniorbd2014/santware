@@ -398,6 +398,12 @@ function verOTrechoMarcado() {
     barraDasClasses.append(botao);
   }
   barraDasClasses.hidden = false;
+  // o menu fica junto do trecho marcado: logo abaixo dele (depois das alças de marcar) ou, se não couber, acima
+  const lugar = escolha.getRangeAt(0).getBoundingClientRect();
+  const altura = barraDasClasses.offsetHeight;
+  let topo = lugar.bottom + 34;
+  if (topo + altura > window.innerHeight - 8) topo = lugar.top - altura - 56;
+  barraDasClasses.style.top = Math.max(8, Math.min(topo, window.innerHeight - altura - 8)) + 'px';
 }
 let esperaDaMarca = null;
 document.addEventListener('selectionchange', () => { clearTimeout(esperaDaMarca); esperaDaMarca = setTimeout(verOTrechoMarcado, 300); });
