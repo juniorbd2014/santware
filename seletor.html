@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Santware · entrar no santuário</title>
+<style>
+  body { margin: 0; padding: 28px 22px; background: #10132a; color: #e8ebfa; font: 16px/1.5 'Segoe UI', system-ui, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  p { margin: 0 0 14px; color: #c9cee8; }
+  button { border: 0; border-radius: 12px; padding: 11px 18px; margin: 0 10px 10px 0; font: inherit; font-weight: 600; color: #fff; background: #2a3052; }
+  button.principal { background: linear-gradient(90deg, #4a78ff, #54c8ff); }
+  #erro { color: #ffb86b; }
+</style>
+</head>
+<body>
+<!-- (do pesquisador, 28/12/2026) «cada usuário com o link consegue oficiar no santuário criado»; «Pasta compartilhada do Google
+     Drive». O seletor do Google, numa página à parte: a página do Santware isola-se das outras para a transcrição usar vários
+     núcleos, e isolada ela não pode abrir o seletor. Aqui a pessoa toca no arquivo do santuário; é esse toque que dá ao
+     Santware a permissão de ler e escrever nesse arquivo, e em nenhum outro. Depois, volta-se ao Santware. -->
+<h1 id="titulo">Entrar no santuário</h1>
+<p>Na janela do Google que vai abrir, toque no arquivo do santuário e em «Selecionar». É isso que deixa o Santware ler e escrever nesse arquivo, e em nenhum outro.</p>
+<p id="erro"></p>
+<button class="principal" id="abrir" type="button">Abrir o seletor do Google</button>
+<button id="voltar" type="button">Voltar sem entrar</button>
+<script>
+'use strict';
+const GUARDA = 'santware-sincronizacao';
+const sinc = (() => { try { return JSON.parse(localStorage.getItem(GUARDA)) || {}; } catch (_e) { return {}; } })();
+const convite = sinc.convite;
+const ligacao = convite && sinc.outros && sinc.outros[convite.i];
+const voltar = (passo, motivo) => {
+  if (convite) { convite.passo = passo; if (motivo) convite.motivo = motivo; }
+  try { localStorage.setItem(GUARDA, JSON.stringify(sinc)); } catch (_e) { /* sem lugar */ }
+  location.replace('./');
+};
+const dizer = (texto) => { document.getElementById('erro').textContent = texto; };
+document.getElementById('voltar').addEventListener('click', () => voltar('desistiu'));
+
+function abrir() {
+  if (!window.google || !google.picker) return dizer('O seletor do Google ainda não carregou. Confira a internet e toque de novo.');
+  const vista = new google.picker.DocsView(google.picker.ViewId.DOCS).setFileIds(convite.f).setMode(google.picker.DocsViewMode.LIST);
+  new google.picker.PickerBuilder()
+    .setOAuthToken(ligacao.ficha)
+    .setDeveloperKey(ligacao.chave)
+    .setAppId(ligacao.cliente.split('-')[0])                   // o número do projeto do Google: o começo do ID do cliente
+    .addView(vista)
+    .setCallback((dados) => {
+      const acao = dados[google.picker.Response.ACTION];
+      if (acao === google.picker.Action.PICKED) {
+        const escolhidos = dados[google.picker.Response.DOCUMENTS] || [];
+        if (escolhidos.some((um) => um[google.picker.Document.ID] === convite.f)) return voltar('escolhido');
+        dizer('O arquivo escolhido não é o deste santuário. Toque de novo e escolha o arquivo «santuario-…zip».');
+      } else if (acao === google.picker.Action.CANCEL) {
+        dizer('Nada foi escolhido. Se o arquivo não apareceu, peça a quem compartilhou que confira o link.');
+      }
+    })
+    .build()
+    .setVisible(true);
+}
+
+if (!convite || !ligacao || !ligacao.ficha || !convite.f) {
+  voltar('desistiu', 'O convite não está mais neste aparelho. Abra o link de novo.');
+} else {
+  document.getElementById('titulo').textContent = 'Entrar no santuário «' + convite.n + '»';
+  document.getElementById('abrir').addEventListener('click', abrir);
+  const peca = document.createElement('script');
+  peca.src = 'https://apis.google.com/js/api.js';
+  peca.onload = () => gapi.load('picker', abrir);
+  peca.onerror = () => dizer('O seletor do Google não pôde ser carregado. Confira a internet e abra o link de novo.');
+  document.head.append(peca);
+}
+</script>
+</body>
+</html>

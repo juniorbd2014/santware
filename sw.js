@@ -3,9 +3,9 @@
 // banco do navegador, e este arquivo não os toca.
 // `VERSAO` e `ARQUIVOS` são postos por `montar.py`; quando o aplicativo muda, a versão muda e o aparelho guarda tudo de novo.
 
-const VERSAO = "85f234b88b86";
-const ARQUIVOS = ["./", "index.html", "app.css", "app.js", "motor.js", "ouvido.js", "santware.zip", "pyodide/pyodide.mjs", "pyodide/pyodide.asm.mjs", "pyodide/pyodide.asm.wasm", "pyodide/python_stdlib.zip", "pyodide/pyodide-lock.json", "pyodide/sympy-1.14.0-py3-none-any.whl", "pyodide/mpmath-1.4.1-py3-none-any.whl", "pyodide/pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl", "fontes/STIXTwoMath-Regular.woff2", "icone-180.png", "icone-192.png", "icone-512.png", "manifest.webmanifest"];
-const RESUMOS = {"app.css": "5031032be9d0ec72", "app.js": "8b630a6acc7e1d30", "fontes/STIXTwoMath-Regular.woff2": "e623fcdb808e9a8a", "icone-180.png": "559db13e9b0dce9b", "icone-192.png": "dd1d3f00a4e45aa2", "icone-512.png": "81d025e92d3a2531", "index.html": "3ae9117a25b10940", "manifest.webmanifest": "64be9dcfaeceacea", "motor.js": "fef06aa03084fd70", "ouvido.js": "9d6735786af8913f", "pyodide/mpmath-1.4.1-py3-none-any.whl": "e5ebd537e74b9066", "pyodide/pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl": "e29838b7a756e4ee", "pyodide/pyodide-lock.json": "5dc2fc119108bc14", "pyodide/pyodide.asm.mjs": "22514b8be6980e28", "pyodide/pyodide.asm.wasm": "e14d49ceca9b4a0e", "pyodide/pyodide.mjs": "1bb8cc14f9405aaa", "pyodide/python_stdlib.zip": "2bd3394a145bfbbe", "pyodide/sympy-1.14.0-py3-none-any.whl": "61ea8bb98049ba1c", "santware.zip": "528a74114b38318f", "./": "3ae9117a25b10940"};                      // de cada arquivo, o resumo do que ele tem: o que não mudou não se baixa de novo
+const VERSAO = "99d7e304d443";
+const ARQUIVOS = ["./", "index.html", "app.css", "app.js", "motor.js", "ouvido.js", "seletor.html", "santware.zip", "pyodide/pyodide.mjs", "pyodide/pyodide.asm.mjs", "pyodide/pyodide.asm.wasm", "pyodide/python_stdlib.zip", "pyodide/pyodide-lock.json", "pyodide/sympy-1.14.0-py3-none-any.whl", "pyodide/mpmath-1.4.1-py3-none-any.whl", "pyodide/pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl", "fontes/STIXTwoMath-Regular.woff2", "icone-180.png", "icone-192.png", "icone-512.png", "manifest.webmanifest"];
+const RESUMOS = {"app.css": "5031032be9d0ec72", "app.js": "cda028253d90ab7d", "fontes/STIXTwoMath-Regular.woff2": "e623fcdb808e9a8a", "icone-180.png": "559db13e9b0dce9b", "icone-192.png": "dd1d3f00a4e45aa2", "icone-512.png": "81d025e92d3a2531", "index.html": "3ae9117a25b10940", "manifest.webmanifest": "64be9dcfaeceacea", "motor.js": "fef06aa03084fd70", "ouvido.js": "9d6735786af8913f", "pyodide/mpmath-1.4.1-py3-none-any.whl": "e5ebd537e74b9066", "pyodide/pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl": "e29838b7a756e4ee", "pyodide/pyodide-lock.json": "5dc2fc119108bc14", "pyodide/pyodide.asm.mjs": "22514b8be6980e28", "pyodide/pyodide.asm.wasm": "e14d49ceca9b4a0e", "pyodide/pyodide.mjs": "1bb8cc14f9405aaa", "pyodide/python_stdlib.zip": "2bd3394a145bfbbe", "pyodide/sympy-1.14.0-py3-none-any.whl": "61ea8bb98049ba1c", "santware.zip": "c08803efdf87891b", "seletor.html": "47c103e38a79da9d", "./": "3ae9117a25b10940"};                      // de cada arquivo, o resumo do que ele tem: o que não mudou não se baixa de novo
 const GUARDA = 'santware-' + VERSAO;
 const TRANSCRICAO = 'ouvido-do-santware-2';        // não muda com a versão: a peça que transcreve não se baixa de novo
 
@@ -54,7 +54,7 @@ self.addEventListener('fetch', (evento) => {
     const veio = await fetch(evento.request);
     if (veio.ok) ouvir.put(evento.request, veio.clone()).catch(() => {});
     return veio;
-  }).then(isolada));
+  }).then((veio) => (new URL(evento.request.url).pathname.endsWith('/seletor.html') ? veio : isolada(veio))));   // o seletor do Google não abre numa página isolada
 });
 
 // Os dois cabeçalhos com que o navegador deixa a página usar vários núcleos do aparelho de uma vez (é o que encurta a

@@ -11,19 +11,45 @@ const sinc = (() => { try { return JSON.parse(localStorage.getItem(GUARDA_DA_SIN
 const guardarASinc = () => { try { localStorage.setItem(GUARDA_DA_SINCRONIZACAO, JSON.stringify(sinc)); } catch (_e) { /* sem lugar */ } };
 const ESTE_ENDERECO = location.origin + location.pathname.replace(/index\.html$/, '');
 
+// (do pesquisador, 28/12/2026) «Cada santuário deve ter um link que pode ser compartilhado»: cada santuário compartilhado tem
+// a sua ligação com o Drive, em `sinc.outros[número]` (o ID do cliente e a chave de quem compartilhou, o arquivo, a ficha);
+// a do santuário principal continua em `sinc`.
+const aLigacao = (id) => (id == null ? sinc : (sinc.outros || {})[id] || null);
+
 (() => {
   if (!location.hash.includes('state=')) return;
   const veio = new URLSearchParams(location.hash.slice(1));
   history.replaceState(null, '', location.pathname + location.search);
   if (!sinc.pedido || veio.get('state') !== sinc.pedido) return;
+  const ligacao = aLigacao(sinc.pedidoDe || null) || sinc;
   delete sinc.pedido;
+  delete sinc.pedidoDe;
   if (veio.get('access_token')) {
-    Object.assign(sinc, { ficha: veio.get('access_token'), vence: Date.now() + (Number(veio.get('expires_in')) || 3600) * 1000 - 60000,
-      ligado: true, erro: '' });
+    Object.assign(ligacao, { ficha: veio.get('access_token'), vence: Date.now() + (Number(veio.get('expires_in')) || 3600) * 1000 - 60000,
+      erro: '' });
+    if (ligacao === sinc || ligacao.arquivoVisto) ligacao.ligado = true;   // o convidado só fica ligado depois de confirmar o arquivo
   } else {
-    Object.assign(sinc, { ficha: null, ligado: false, erro: veio.get('error') === 'access_denied'
+    Object.assign(ligacao, { ficha: null, erro: veio.get('error') === 'access_denied'
       ? 'A permissão não foi dada, e a sincronização ficou desligada.'
       : 'O Google pede que você entre de novo: toque em «Ligar ao Google Drive».' });
+    if (ligacao === sinc) ligacao.ligado = false;
+  }
+  guardarASinc();
+})();
+
+(() => {
+  // O link de um santuário: `?entrar=` e, em base64, o que o convidado precisa. Sai do endereço e fica guardado até entrar.
+  const codigo = new URLSearchParams(location.search).get('entrar');
+  if (!codigo) return;
+  history.replaceState(null, '', location.pathname);
+  try {
+    const bytes = Uint8Array.from(atob(codigo.replace(/-/g, '+').replace(/_/g, '/')), (letra) => letra.charCodeAt(0));
+    const convite = JSON.parse(new TextDecoder().decode(bytes));
+    if (!/^[0-9a-f]{12}$/.test(convite.i) || !/^[A-Za-z0-9_-]{10,200}$/.test(convite.f) || !/^[A-Za-z0-9_-]{20,200}$/.test(convite.k)
+      || !/^[A-Za-z0-9_.-]{10,200}\.apps\.googleusercontent\.com$/.test(convite.c) || typeof convite.n !== 'string') throw new Error('forma');
+    sinc.convite = { i: convite.i, n: convite.n.slice(0, 80), f: convite.f, c: convite.c, k: convite.k, codigo, passo: 'novo' };
+  } catch (_e) {
+    sinc.convite = { erro: 'Esse link não é de um santuário do Santware.' };
   }
   guardarASinc();
 })();
@@ -173,6 +199,8 @@ function mostrar(nova) {
   if (efeito.tipo === 'confirmar') perguntar(efeito.pergunta, () => agir(efeito.acao));
   if (efeito.tipo === 'ver' || efeito.tipo === 'entregar') entregar(efeito);
   if (efeito.tipo === 'drive') pedidoAoDrive(efeito);
+  if (efeito.tipo === 'compartilhar') compartilhar(efeito);
+  if (efeito.tipo === 'entrou') renovarAFicha(efeito.id);
   depoisDeMudar();
   const destacado = document.querySelector('.versiculo.destacado');
   if (destacado && efeito.tipo === 'topo') destacado.scrollIntoView({ block: 'center' });
@@ -328,7 +356,7 @@ const PECAS = {
     no.addEventListener('click', () => agir(peca.acao));
     if (!peca.excluir) return no;
     const linha = el('div', 'linha-do-item');
-    linha.append(no, pontinhos(peca.excluir));
+    linha.append(no, pontinhos(peca.excluir, peca.opcoes));
     return linha;
   },
 
@@ -550,10 +578,10 @@ window.addEventListener('popstate', () => {
 
 // ---------- a pergunta de antes de apagar ----------
 
-function perguntar(pergunta, sim) {
+function perguntar(pergunta, sim, nao) {
   $('texto-da-pergunta').textContent = pergunta;
   const fecha = () => { $('pergunta').hidden = true; };
-  $('botoes-da-pergunta').replaceChildren(botao('Não', 'secundario', fecha), botao('Sim', 'ruim', () => { fecha(); sim(); }));
+  $('botoes-da-pergunta').replaceChildren(botao('Não', 'secundario', () => { fecha(); if (nao) nao(); }), botao('Sim', 'ruim', () => { fecha(); sim(); }));
   $('pergunta').hidden = false;
 }
 
@@ -1336,41 +1364,64 @@ async function transcrever(pedido) {
 const DO_DRIVE = 'https://www.googleapis.com/';
 let sincronizando = false, sincronizarDeNovo = false, marcaTentada = null;
 
-const oEstadoDaSinc = () => ({ ligado: !!sinc.ligado, conta: sinc.conta || '', ultima: sinc.ultima || '', erro: sinc.erro || '',
-  cliente: sinc.cliente || '', endereco: ESTE_ENDERECO, origem: location.origin });
+const oAberto = () => (tela && tela.santuario_id != null ? tela.santuario_id : null);
+const aDoAberto = () => aLigacao(oAberto());
+
+function fichaDe(ligacao) {
+  // A ficha que vale para esta ligação: a dela ou, com o mesmo ID do cliente, a de outra (o Google deu-a ao mesmo aplicativo).
+  if (!ligacao) return null;
+  if (ligacao.ficha && Date.now() < ligacao.vence) return ligacao.ficha;
+  for (const outra of [sinc, ...Object.values(sinc.outros || {})]) {
+    if (outra !== ligacao && outra.cliente === ligacao.cliente && outra.ficha && Date.now() < outra.vence
+      && (!outra.conta || !ligacao.conta || outra.conta === ligacao.conta)) {
+      Object.assign(ligacao, { ficha: outra.ficha, vence: outra.vence });
+      return ligacao.ficha;
+    }
+  }
+  return null;
+}
+
+const oEstadoDaSinc = () => {
+  const ligacao = aDoAberto() || {};
+  return { ligado: !!ligacao.ligado, conta: ligacao.conta || '', ultima: ligacao.ultima || '', erro: ligacao.erro || '',
+    cliente: sinc.cliente || '', endereco: ESTE_ENDERECO, origem: location.origin };
+};
 
 function contarAFolha() {
   if (tela && tela.folha && tela.folha.tipo === 'sincronizacao') agir(['estado_da_sincronizacao', oEstadoDaSinc()]);
 }
 
-function irAoGoogle(aVista) {
+function irAoGoogle(aVista, id = null) {
   // A página do Google abre no lugar desta e volta para cá com a ficha. Sem `aVista`, ela não mostra nada: só renova.
+  const ligacao = aLigacao(id);
   sinc.pedido = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  sinc.pedidoDe = id;
   guardarASinc();
-  const pedido = new URLSearchParams({ client_id: sinc.cliente, redirect_uri: ESTE_ENDERECO, response_type: 'token',
+  const pedido = new URLSearchParams({ client_id: ligacao.cliente, redirect_uri: ESTE_ENDERECO, response_type: 'token',
     scope: 'https://www.googleapis.com/auth/drive.file', state: sinc.pedido, include_granted_scopes: 'true' });
   if (!aVista) pedido.set('prompt', 'none');
-  if (sinc.conta) pedido.set('login_hint', sinc.conta);
+  if (ligacao.conta) pedido.set('login_hint', ligacao.conta);
   location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + pedido);
 }
 
-async function renovarAFicha() {
-  // Ao abrir, com a ficha vencida e com internet: uma ida e volta ao Google, sem tela, uma vez só por abertura.
-  if (!sinc.ligado || !sinc.cliente || (sinc.ficha && Date.now() < sinc.vence) || !navigator.onLine) return;
-  if (sessionStorage.getItem('santware-renovou')) return;
-  sessionStorage.setItem('santware-renovou', '1');
+async function renovarAFicha(id = null) {
+  // Ao abrir, com a ficha vencida e com internet: uma ida e volta ao Google, sem tela, uma vez só por abertura e por cliente.
+  const ligacao = aLigacao(id);
+  if (!ligacao || !ligacao.ligado || !ligacao.cliente || fichaDe(ligacao) || !navigator.onLine) return;
+  if (sessionStorage.getItem('santware-renovou-' + ligacao.cliente)) return;
+  sessionStorage.setItem('santware-renovou-' + ligacao.cliente, '1');
   try {
     await fetch(DO_DRIVE + 'drive/v3/about?fields=kind', { signal: AbortSignal.timeout(4000) });
   } catch (_e) {
     return;                                                    // o Google não responde: fica para depois
   }
-  irAoGoogle(false);
+  irAoGoogle(false, id);
 }
 
-async function drive(caminho, opcoes = {}) {
-  const veio = await fetch(DO_DRIVE + caminho, { ...opcoes, headers: { Authorization: 'Bearer ' + sinc.ficha, ...(opcoes.headers || {}) } });
+async function drive(ligacao, caminho, opcoes = {}) {
+  const veio = await fetch(DO_DRIVE + caminho, { ...opcoes, headers: { Authorization: 'Bearer ' + ligacao.ficha, ...(opcoes.headers || {}) } });
   if (veio.status === 401) {
-    sinc.ficha = null;
+    ligacao.ficha = null;
     throw new Error('a ligação com o Google venceu; toque em «Sincronizar agora»');
   }
   if (!veio.ok && veio.status !== 404) throw new Error('o Google Drive respondeu ' + veio.status);
@@ -1379,84 +1430,114 @@ async function drive(caminho, opcoes = {}) {
 
 const pedirAoMotor = async (acao) => JSON.parse(await pedir('agir', { acao, campos: escritos() }));
 
-async function oArquivoNoDrive() {
-  // O arquivo comum: o que este aparelho já conhece ou, se não, o que o Santware já criou nesta conta. null, se não há.
-  if (sinc.arquivo) {
-    const veio = await drive(`drive/v3/files/${sinc.arquivo}?fields=id,md5Checksum,trashed`);
+async function oArquivoNoDrive(ligacao, id) {
+  // O arquivo comum: o que este aparelho já conhece ou, no santuário principal, o que o Santware já criou nesta conta.
+  if (ligacao.arquivo) {
+    const veio = await drive(ligacao, `drive/v3/files/${ligacao.arquivo}?fields=id,md5Checksum,trashed`);
     const meta = veio.ok ? await veio.json() : null;
     if (meta && !meta.trashed) return meta;
-    sinc.arquivo = null;
+    if (id != null) throw new Error('o arquivo deste santuário não está mais no Google Drive, ou você não tem mais acesso a ele');
+    ligacao.arquivo = null;
   }
+  if (id != null) throw new Error('este santuário ainda não foi compartilhado');
   const procura = encodeURIComponent("name='santuario.zip' and trashed=false");
-  const achados = (await (await drive(`drive/v3/files?q=${procura}&fields=files(id,md5Checksum)&orderBy=createdTime`)).json()).files || [];
+  const achados = (await (await drive(ligacao, `drive/v3/files?q=${procura}&fields=files(id,md5Checksum)&orderBy=createdTime`)).json()).files || [];
   if (!achados.length) return null;
-  Object.assign(sinc, { arquivo: achados[0].id, visto: null });
+  Object.assign(ligacao, { arquivo: achados[0].id, visto: null });
   return achados[0];
 }
 
-async function criarNoDrive() {
-  const criar = async (corpo) => (await (await drive('drive/v3/files?fields=id', { method: 'POST',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })).json()).id;
-  const pasta = await criar({ name: 'Santware (sincronização)', mimeType: 'application/vnd.google-apps.folder' });
-  sinc.arquivo = await criar({ name: 'santuario.zip', mimeType: 'application/zip', parents: [pasta] });
-  if (!sinc.arquivo) throw new Error('o arquivo não pôde ser criado no Drive');
+const criarNoDriveUm = async (ligacao, corpo) => (await (await drive(ligacao, 'drive/v3/files?fields=id', { method: 'POST',
+  headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })).json()).id;
+
+async function aPastaNoDrive(ligacao) {
+  // A pasta «Santware (sincronização)»: a do arquivo principal, a que o Santware já criou, ou uma nova.
+  if (sinc.arquivo) {
+    const veio = await drive(ligacao, `drive/v3/files/${sinc.arquivo}?fields=parents`);
+    const pais = veio.ok ? (await veio.json()).parents || [] : [];
+    if (pais.length) return pais[0];
+  }
+  const procura = encodeURIComponent("mimeType='application/vnd.google-apps.folder' and name='Santware (sincronização)' and trashed=false");
+  const achadas = (await (await drive(ligacao, `drive/v3/files?q=${procura}&fields=files(id)&orderBy=createdTime`)).json()).files || [];
+  return achadas.length ? achadas[0].id : criarNoDriveUm(ligacao, { name: 'Santware (sincronização)', mimeType: 'application/vnd.google-apps.folder' });
+}
+
+async function criarNoDrive(ligacao) {
+  const pasta = await aPastaNoDrive(ligacao);
+  ligacao.arquivo = await criarNoDriveUm(ligacao, { name: 'santuario.zip', mimeType: 'application/zip', parents: [pasta] });
+  if (!ligacao.arquivo) throw new Error('o arquivo não pôde ser criado no Drive');
 }
 
 async function sincronizar(pedida) {
-  if (!sinc.ligado || !tela || !tela.sincronizacao || tela.sincronizacao.marca === null) return;
+  const id = oAberto(), ligacao = aLigacao(id);
+  if (!ligacao || !ligacao.ligado || !tela || !tela.sincronizacao || tela.sincronizacao.marca === null) return;
   if (sincronizando) { sincronizarDeNovo = true; return; }
   if (!navigator.onLine) {
-    if (pedida) { sinc.erro = 'Sem internet: a sincronização fica para quando houver.'; contarAFolha(); }
+    if (pedida) { ligacao.erro = 'Sem internet: a sincronização fica para quando houver.'; contarAFolha(); }
     return;
   }
-  if (!sinc.ficha || Date.now() >= sinc.vence) {
-    if (pedida) return perguntar('O Santware vai abrir a página do Google e voltar.\n\nO que estiver escrito e ainda não foi guardado se perde. Continuar?', () => irAoGoogle(true));
-    sinc.erro = 'A ligação com o Google Drive venceu. Toque em «Sincronizar agora».';
+  if (!fichaDe(ligacao)) {
+    if (pedida) return perguntar('O Santware vai abrir a página do Google e voltar.\n\nO que estiver escrito e ainda não foi guardado se perde. Continuar?', () => irAoGoogle(true, id));
+    ligacao.erro = 'A ligação com o Google Drive venceu. Toque em «Sincronizar agora».';
     guardarASinc();
     return contarAFolha();
   }
   sincronizando = true;
   marcaTentada = tela.sincronizacao.marca;
+  let tratada = marcaTentada;                                  // a marca do que esta sincronização de fato viu (a tela pode mudar no meio)
+  const oMesmo = () => { if (oAberto() !== id) throw new Error('o santuário aberto mudou; fica para a próxima'); };
   try {
-    if (!sinc.conta) {
-      const quem = await drive('drive/v3/about?fields=user(emailAddress)');
-      if (quem.ok) sinc.conta = ((await quem.json()).user || {}).emailAddress || '';
+    if (!ligacao.conta) {
+      const quem = await drive(ligacao, 'drive/v3/about?fields=user(emailAddress)');
+      if (quem.ok) ligacao.conta = ((await quem.json()).user || {}).emailAddress || '';
     }
-    const meta = await oArquivoNoDrive();
+    const meta = await oArquivoNoDrive(ligacao, id);
     let mandar = !meta;
-    if (meta && meta.md5Checksum !== sinc.visto) {
-      const bytes = await (await drive(`drive/v3/files/${meta.id}?alt=media`)).arrayBuffer();
-      const caminho = await guardarNoMotor('santuario.zip', bytes);
-      const nova = await pedirAoMotor(['juntar_o_que_veio', caminho]);
-      const relato = nova.efeito && nova.efeito.relato;
-      if (!relato) throw new Error(nova.recado.texto || 'o arquivo do Drive não pôde ser lido agora');
-      if (relato.chegaram || relato.sairam || relato.conflitos) mostrar(nova);
-      else tela.sincronizacao = nova.sincronizacao;
-      sinc.visto = meta.md5Checksum;
-      mandar = relato.mandar;
-      if (!mandar) sinc.enviada = nova.sincronizacao.marca;
+    if (meta && meta.md5Checksum && meta.md5Checksum !== ligacao.visto) {
+      const bytes = await (await drive(ligacao, `drive/v3/files/${meta.id}?alt=media`)).arrayBuffer();
+      if (bytes.byteLength) {                                  // o arquivo recém-criado, ainda vazio, não tem o que juntar
+        const caminho = await guardarNoMotor('santuario.zip', bytes);
+        oMesmo();
+        const nova = await pedirAoMotor(['juntar_o_que_veio', caminho, id]);
+        const relato = nova.efeito && nova.efeito.relato;
+        if (!relato) throw new Error(nova.recado.texto || 'o arquivo do Drive não pôde ser lido agora');
+        if (relato.chegaram || relato.sairam || relato.conflitos) mostrar(nova);
+        else tela.sincronizacao = nova.sincronizacao;
+        tratada = nova.sincronizacao.marca;
+        ligacao.visto = meta.md5Checksum;
+        mandar = relato.mandar;
+        if (!mandar) ligacao.enviada = nova.sincronizacao.marca;
+      } else {
+        mandar = true;
+      }
     }
-    if (mandar || tela.sincronizacao.marca !== sinc.enviada) {
-      const nova = await pedirAoMotor(['empacotar_para_mandar']);
+    if (mandar || tela.sincronizacao.marca !== ligacao.enviada) {
+      oMesmo();
+      const nova = await pedirAoMotor(['empacotar_para_mandar', id]);
       const pacote = nova.efeito;
       if (!pacote || pacote.tipo !== 'pacote') throw new Error(nova.recado.texto || 'o santuário não pôde ser preparado');
       tela.sincronizacao = nova.sincronizacao;
+      tratada = pacote.marca;
       const bytes = await pedir('ler', { caminho: pacote.caminho });
-      if (!sinc.arquivo) await criarNoDrive();
-      const veio = await drive(`upload/drive/v3/files/${sinc.arquivo}?uploadType=media&fields=id,md5Checksum`,
+      if (!ligacao.arquivo) await criarNoDrive(ligacao);
+      const veio = await drive(ligacao, `upload/drive/v3/files/${ligacao.arquivo}?uploadType=media&fields=id,md5Checksum`,
         { method: 'PATCH', headers: { 'Content-Type': 'application/zip' }, body: bytes });
-      if (!veio.ok) { sinc.arquivo = null; throw new Error('o arquivo não está mais no Drive; tente de novo'); }
-      Object.assign(sinc, { visto: (await veio.json()).md5Checksum, enviada: pacote.marca });
+      if (!veio.ok) {
+        if (id == null) ligacao.arquivo = null;
+        throw new Error('o arquivo não está mais no Drive; tente de novo');
+      }
+      Object.assign(ligacao, { visto: (await veio.json()).md5Checksum, enviada: pacote.marca });
     }
-    marcaTentada = tela.sincronizacao.marca;
-    Object.assign(sinc, { ultima: 'Última sincronização: ' + new Date().toLocaleString('pt-BR') + '.', erro: '' });
+    marcaTentada = tratada;
+    Object.assign(ligacao, { ultima: 'Última sincronização: ' + new Date().toLocaleString('pt-BR') + '.', erro: '' });
   } catch (erro) {
-    sinc.erro = 'A sincronização não pôde ser feita agora: ' + erro.message + '.';
+    ligacao.erro = 'A sincronização não pôde ser feita agora: ' + erro.message + '.';
   } finally {
     sincronizando = false;
     guardarASinc();
     contarAFolha();
     if (sincronizarDeNovo) { sincronizarDeNovo = false; sincronizar(); }
+    else if (tela && tela.sincronizacao) depoisDeMudar();       // o que se guardou enquanto esta corria vai na próxima
   }
 }
 
@@ -1464,8 +1545,9 @@ const sincronizarDaquiAPouco = esperar(() => sincronizar(), 4000);
 
 function depoisDeMudar() {
   // Depois de cada tela: se o que há aqui já não é o que está no Drive, sincroniza daqui a pouco (uma tentativa por mudança).
-  if (!sinc.ligado || !tela.sincronizacao || tela.sincronizacao.marca === null) return;
-  if (tela.sincronizacao.marca !== sinc.enviada && tela.sincronizacao.marca !== marcaTentada) sincronizarDaquiAPouco();
+  const ligacao = aDoAberto();
+  if (!ligacao || !ligacao.ligado || !tela.sincronizacao || tela.sincronizacao.marca === null) return;
+  if (tela.sincronizacao.marca !== ligacao.enviada && tela.sincronizacao.marca !== marcaTentada) sincronizarDaquiAPouco();
 }
 
 function pedidoAoDrive(efeito) {
@@ -1478,6 +1560,83 @@ function pedidoAoDrive(efeito) {
     guardarASinc();
     contarAFolha();
   } else {
+    sincronizar(true);
+  }
+}
+
+// ---------- o santuário compartilhado (do pesquisador, 28/12/2026: «Cada santuário deve ter um link que pode ser
+// compartilhado, daí cada usuário com o link consegue oficiar no santuário criado»; «Pasta compartilhada do Google Drive») ----------
+// Quem compartilha: a página cria o arquivo do santuário na pasta da sincronização, no Drive dele, e abre-o a quem tem o
+// link. Quem recebe o link: entra no Google com a própria conta e confirma o arquivo no seletor do Google (é isso que dá ao
+// Santware a permissão de ler e escrever nesse arquivo, e em nenhum outro); o seletor abre numa página à parte, `seletor.html`.
+
+function compartilhar(efeito) {
+  if (!sinc.ligado || !sinc.cliente) return dizer({ texto: 'Ligue antes a sincronização com o Google Drive (☰ → «Sincronização com o computador»).', cor: 'ambar' });
+  if (!navigator.onLine) return dizer({ texto: 'Sem internet: o santuário compartilha-se quando houver.', cor: 'ambar' });
+  if (!fichaDe(sinc)) return perguntar('A ligação com o Google venceu. O Santware vai abrir a página do Google e voltar; depois, toque de novo em «Compartilhar este santuário».\n\nContinuar?', () => irAoGoogle(true));
+  perguntar(`Compartilhar o santuário «${efeito.nome}»?\n\nEle vai para um arquivo do seu Google Drive, e QUALQUER PESSOA COM O LINK poderá ler e mudar tudo o que ele guarda.`, async () => {
+    try {
+      const ligacao = { cliente: sinc.cliente, chave: efeito.chave, ficha: sinc.ficha, vence: sinc.vence, conta: sinc.conta || '' };
+      const pasta = await aPastaNoDrive(ligacao);
+      ligacao.arquivo = await criarNoDriveUm(ligacao, { name: efeito.arquivo, mimeType: 'application/zip', parents: [pasta] });
+      if (!ligacao.arquivo) throw new Error('o arquivo não pôde ser criado no Drive');
+      const aberto = await drive(ligacao, `drive/v3/files/${ligacao.arquivo}/permissions`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'anyone', role: 'writer' }) });
+      if (!aberto.ok) throw new Error('o arquivo não pôde ser aberto a quem tem o link');
+      Object.assign(ligacao, { ligado: true, arquivoVisto: true });
+      sinc.outros = sinc.outros || {};
+      sinc.outros[efeito.id] = ligacao;
+      guardarASinc();
+      await agir(['santuario_compartilhado', efeito.id, ESTE_ENDERECO, ligacao.arquivo, ligacao.cliente, ligacao.chave]);
+      sincronizar(true);
+    } catch (erro) {
+      dizer({ texto: 'Não foi possível compartilhar: ' + erro.message + '.', cor: 'vermelho' });
+    }
+  });
+}
+
+async function seguirOConvite() {
+  // O que falta para entrar no santuário do link, um passo por abertura da página (a ida ao Google e o seletor saem dela).
+  const convite = sinc.convite;
+  if (!convite) return;
+  const largar = (texto, cor) => { delete sinc.convite; guardarASinc(); if (texto) dizer({ texto, cor: cor || 'ambar' }); };
+  if (convite.erro) return largar(convite.erro);
+  sinc.outros = sinc.outros || {};
+  const ja = sinc.outros[convite.i];
+  if (ja && ja.ligado && ja.arquivo === convite.f) {            // este aparelho já está nele: é só abrir
+    largar();
+    return agir(['entrar_por_link', convite.codigo]);
+  }
+  if (convite.passo === 'novo') {
+    return perguntar(`Entrar no santuário «${convite.n}»?\n\nO Santware vai abrir a página do Google, para você entrar com a sua conta, e depois vai pedir que você toque no arquivo do santuário, para confirmar.`, () => {
+      sinc.outros[convite.i] = { cliente: convite.c, chave: convite.k, arquivo: convite.f };
+      convite.passo = 'ficha';
+      guardarASinc();
+      if (fichaDe(sinc.outros[convite.i])) return seguirOConvite();
+      irAoGoogle(true, convite.i);
+    }, () => largar());
+  }
+  const ligacao = sinc.outros[convite.i];
+  if (!ligacao) return largar();
+  if (convite.passo === 'ficha') {
+    if (!fichaDe(ligacao)) { delete sinc.outros[convite.i]; return largar(ligacao.erro || 'A entrada no Google não foi concluída. Abra o link de novo para tentar outra vez.'); }
+    try {                                                       // quem já tem acesso (o dono, noutro aparelho) não precisa do seletor
+      const veio = await drive(ligacao, `drive/v3/files/${convite.f}?fields=id,trashed`);
+      if (veio.ok && !(await veio.json()).trashed) convite.passo = 'escolhido';
+    } catch (_e) { /* o seletor dirá */ }
+    if (convite.passo !== 'escolhido') {
+      convite.passo = 'seletor';
+      guardarASinc();
+      return location.assign('seletor.html');
+    }
+  }
+  if (convite.passo === 'seletor') { delete sinc.outros[convite.i]; return largar('A confirmação do arquivo não foi concluída. Abra o link de novo para tentar outra vez.'); }
+  if (convite.passo === 'desistiu') { delete sinc.outros[convite.i]; return largar(convite.motivo || 'Você não entrou no santuário.'); }
+  if (convite.passo === 'escolhido') {
+    Object.assign(ligacao, { ligado: true, arquivoVisto: true, visto: null, enviada: null });
+    delete sinc.convite;
+    guardarASinc();
+    await agir(['entrar_por_link', convite.codigo]);
     sincronizar(true);
   }
 }
@@ -1514,6 +1673,12 @@ if ('serviceWorker' in navigator) {
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // o navegador não apaga o que se guardou
 
-renovarAFicha();
-pedir('agir', { acao: null, campos: {} }).then((texto) => { avisar(''); mostrar(JSON.parse(texto)); sincronizar(); })
+if (!sinc.convite) renovarAFicha();                             // (com um convite em andamento, a ida ao Google é a dele)
+pedir('agir', { acao: null, campos: {} }).then((texto) => {
+  avisar('');
+  mostrar(JSON.parse(texto));
+  if (sinc.convite) return seguirOConvite();
+  if (oAberto() != null) renovarAFicha(oAberto());             // o santuário compartilhado que ficou aberto
+  sincronizar();
+})
   .catch((erro) => avisar('O Santware não pôde abrir: ' + erro.message, true));
