@@ -365,7 +365,7 @@ const PECAS = {
 
 function oMenu() {
   const menu = $('menu');
-  menu.replaceChildren(el('div', 'nome-do-santware', 'Santware ' + tela.versao));
+  menu.replaceChildren(el('div', 'nome-do-santware', 'Santware ' + tela.versao + (montagem ? ' · ' + montagem : '')));
   for (const um of tela.menu) {
     const linha = el('button', 'do-menu' + (um.aberto ? ' aberto' : ''));
     linha.type = 'button';
@@ -1351,7 +1351,31 @@ setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }
 
 // ---------- o começo ----------
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// (do pesquisador, 28/12/2026: «No celular não está aparecendo essas novas atualizações») A página procura versão nova ao
+// abrir, ao voltar para o aplicativo e de tempos em tempos. Quando a nova fica pronta no aparelho: se a pessoa ainda não
+// tocou em nada, a página recarrega sozinha; se já está usando, um aviso fica à vista, e tocar nele atualiza.
+let montagem = '';                                  // a versão que está no aparelho, para se ver no menu
+let mexeu = false;
+let haNova = false;
+document.addEventListener('pointerdown', () => { mexeu = true; }, { once: true, capture: true });
+$('aviso').addEventListener('click', () => { if (haNova) location.reload(); });
+if ('serviceWorker' in navigator) {
+  const tinha = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((registro) => {
+    const procurar = () => registro.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') procurar(); });
+    setInterval(procurar, 10 * 60000);
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!tinha) return;                             // a primeira instalação não é versão nova
+    if (!mexeu) return location.reload();
+    haNova = true;
+    avisar('Há uma versão nova do Santware. Guarde o que estiver escrevendo e toque aqui para atualizar.', true);
+  });
+  fetch('versao.txt').then((veio) => (veio.ok ? veio.text() : '')).then((texto) => {
+    if (/^[0-9a-f]{6,16}$/.test(texto)) { montagem = texto.slice(0, 6); if (typeof tela !== 'undefined' && tela) oMenu(); }
+  }).catch(() => {});
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // o navegador não apaga o que se guardou
 
 renovarAFicha();
