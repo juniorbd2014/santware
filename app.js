@@ -203,23 +203,30 @@ function montar(pecas, onde) {
 
 // (do pesquisador, 28/12/2026) «tenha três pontinhos na frente que ao clicar aparece a opção de excluir»
 function fecharOsPontinhos() {
-  document.querySelectorAll('.pontinhos .excluir').forEach((no) => no.remove());
+  document.querySelectorAll('.pontinhos .menu').forEach((no) => no.remove());
 }
 document.addEventListener('click', fecharOsPontinhos);
 
-function pontinhos(acao) {
+function pontinhos(acao, opcoes) {
   const caixa = el('span', 'pontinhos');
   const tres = el('a', 'tres', '⋮');
   tres.setAttribute('role', 'button');
   tres.setAttribute('aria-label', 'mais opções');
   tres.addEventListener('click', (evento) => {
     evento.stopPropagation();
-    const aberto = caixa.querySelector('.excluir');
+    const aberto = caixa.querySelector('.menu');
     fecharOsPontinhos();
     if (aberto) return;
+    const menu = el('span', 'menu');
+    for (const [nome, outra] of opcoes || []) {
+      const opcao = el('a', 'opcao-do-menu', nome);
+      opcao.addEventListener('click', (outro) => { outro.stopPropagation(); fecharOsPontinhos(); agir(outra); });
+      menu.append(opcao);
+    }
     const excluir = el('a', 'excluir', 'Excluir');
     excluir.addEventListener('click', (outro) => { outro.stopPropagation(); fecharOsPontinhos(); agir(acao); });
-    caixa.append(excluir);
+    menu.append(excluir);
+    caixa.append(menu);
   });
   caixa.append(tres);
   return caixa;
@@ -229,7 +236,10 @@ const PECAS = {
   texto(peca) {
     const no = el('p', `texto cor-${peca.cor} letra-${peca.letra}`, peca.texto);
     if (peca.acima) no.style.marginTop = peca.acima + 'px';
-    return no;
+    if (!peca.pontinhos) return no;
+    const linha = el('div', 'texto-com-pontinhos');
+    linha.append(no, pontinhos(peca.pontinhos.excluir, peca.pontinhos.opcoes));
+    return linha;
   },
 
   balao(peca) {
