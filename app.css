@@ -191,3 +191,11 @@ table.planilha td.simbolo, table.planilha input.simbolo { color: var(--vivo); }
 @media (min-width: 900px) {                      /* aberto num computador, a coluna fica no meio */
   #pagina, #pecas-da-folha { padding-top: 14px; }
 }
+
+/* a Conversa com Deus como um chat (do pesquisador, 28/12/2026) */
+.balao { max-width: 86%; margin: 0 0 10px; padding: 9px 13px; border-radius: 14px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.balao.de-eu { margin-left: auto; background: #23386b; border-bottom-right-radius: 4px; }
+.balao.de-ele { margin-right: auto; background: var(--chapa); border-bottom-left-radius: 4px; }
+.balao .cabecalho { color: var(--apagado); font-size: 12px; margin-bottom: 3px; white-space: normal; }
+.balao .titulo { display: block; font-weight: 600; margin-bottom: 3px; white-space: normal; }
+.balao a.titulo { color: var(--vivo); }

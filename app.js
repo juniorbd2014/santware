@@ -152,6 +152,10 @@ function mostrar(nova) {
 
   const efeito = tela.efeito || {};
   if (efeito.tipo === 'topo') (tela.folha ? folha : window).scrollTo(0, 0);
+  if (efeito.tipo === 'fim') {                                  // no chat, a mensagem enviada fica à vista
+    const ultimo = [...document.querySelectorAll('.balao')].pop();
+    if (ultimo) ultimo.scrollIntoView({ block: 'center' });
+  }
   else { window.scrollTo(0, rolado[0]); folha.scrollTop = rolado[1]; }
   if (foco && efeito.tipo !== 'focar') {
     const mesmo = document.querySelector(`[data-chave='${CSS.escape(foco.chave)}']`);
@@ -202,6 +206,24 @@ const PECAS = {
     const no = el('p', `texto cor-${peca.cor} letra-${peca.letra}`, peca.texto);
     if (peca.acima) no.style.marginTop = peca.acima + 'px';
     return no;
+  },
+
+  balao(peca) {
+    const balao = el('div', 'balao de-' + peca.lado);
+    const cabecalho = el('div', 'cabecalho', peca.cabecalho);
+    if (peca.tirar) {
+      const fora = el('a', 'tirar', 'tirar');
+      fora.addEventListener('click', () => agir(peca.tirar));
+      cabecalho.append(' ', fora);
+    }
+    balao.append(cabecalho);
+    if (peca.titulo) {
+      const titulo = el(peca.acao ? 'a' : 'div', 'titulo', peca.titulo);
+      if (peca.acao) titulo.addEventListener('click', () => agir(peca.acao));
+      balao.append(titulo);
+    }
+    if (peca.texto) balao.append(el('div', 'dito', peca.texto));
+    return balao;
   },
 
   link(peca) {
