@@ -551,7 +551,7 @@ function oMenu() {
     menu.append(linha);
   }
   menu.append(el('hr'));
-  for (const [nome, acao] of [['Santuário: ' + (tela.santuario || ''), ['abrir_os_santuarios']], ['Bíblia', ['abrir_a_biblia']], ['Manual das equações', ['abrir_o_manual']],
+  for (const [nome, acao] of [['Santuário: ' + (tela.santuario || ''), ['abrir_os_santuarios']], ['Bíblia', ['abrir_a_biblia']], ['Manual e metodologia', ['abrir_o_manual']],
     ['Levar os dados para outro aparelho', ['levar_dados']], ['Instalar em outro celular', ['abrir_o_instalar']]]) {
     const linha = el('button', 'do-menu', nome);
     linha.type = 'button';
